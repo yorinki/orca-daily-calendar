@@ -27,6 +27,8 @@ export type CollectOptions = {
   summariesFiles?: string[]
   /** Explicit Orca ai-vault parse cache; null disables, undefined auto-detects. */
   vaultDb?: string | null
+  /** Explicit Orca session-search.sqlite for per-day session activity; undefined uses the vault's sibling. */
+  searchDb?: string | null
 }
 
 const pad2 = (value: number): string => String(value).padStart(2, '0')
@@ -250,6 +252,32 @@ function projectLabel(cwd: string | null): string {
   return parts.length ? parts[parts.length - 1] : cwd
 }
 
+/** Background jobs (Hermes cron, Orca Look around / Tidy-up) are counted but kept out of "work" summaries. */
+export function isRoutineSession(
+  agent: string | null | undefined,
+  title: string | null | undefined,
+  source: string | null | undefined
+): boolean {
+  const name = String(title || '').trim()
+  if (/^(look around|tidy[\s-]?up)$/i.test(name) || /^mnemon\b/i.test(name)) {
+    return true
+  }
+
+  const agentName = String(agent || '').toLowerCase()
+  const sourceName = String(source || '').toLowerCase()
+
+  if (agentName === 'hermes') {
+    if (sourceName === 'cron') {
+      return true
+    }
+    if (/^(信息差雷达|GitHub每日热点汇总|日历AI每日小结)/.test(name)) {
+      return true
+    }
+  }
+
+  return false
+}
+
 function priceCost(
   model: string | null,
   inputTokens: number,
@@ -328,6 +356,8 @@ function readHermesSessions(
       const totalTokens = inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens
       const model = text(row['model'])
       const cwd = text(row['cwd'])
+      const title = cleanTitle(row['title']) || '未命名会话'
+      const source = text(row['source'])
       const cost = priceCost(
         model,
         inputTokens,
@@ -342,7 +372,7 @@ function readHermesSessions(
         id,
         agent: 'hermes',
         model,
-        title: cleanTitle(row['title']) || '未命名会话',
+        title,
         startedAt,
         endedAt,
         dayTs: startedAt,
@@ -358,11 +388,12 @@ function readHermesSessions(
         costEstimated: cost.costEstimated,
         hasBreakdown: true,
         project: projectLabel(cwd),
+        routine: isRoutineSession('hermes', title, source),
         messageCount: optionalNum(row['message_count']),
         costSource: cost.costSource,
         cwd,
         branch: null,
-        source: text(row['source']),
+        source,
         resumeCommand: null
       })
     }
@@ -496,6 +527,7 @@ function readVaultSessions(
         costEstimated: false,
         hasBreakdown: false,
         project: projectLabel(cwd),
+        routine: isRoutineSession(agent.toLowerCase(), title, 'orca'),
         id,
         reasoningTokens: null,
         messageCount,
@@ -584,6 +616,184 @@ function readSummaries(files: string[]): {
   return { days, generatedAt, path: usedPath, count }
 }
 
+type DayActivity = { day: string; count: number; firstTs: number; lastTs: number }
+type ActivityMap = Map<string, DayActivity[]>
+
+/**
+ * Reads per-message timestamps from Orca's session-search.sqlite so long sessions
+ * that run across several days are split by the days they were actually active.
+ */
+function readSearchActivity(searchDbPath: string): { activity: ActivityMap; error: string | null } {
+  let db: DatabaseSync | null = null
+
+  try {
+    db = new DatabaseSync(searchDbPath, { readOnly: true, timeout: 2000 })
+    const rows = db
+      .prepare(
+        "SELECT s.agent AS agent, s.session_id AS session_id, m.ts AS ts " +
+          'FROM messages m JOIN sessions s ON s.id = m.session_row_id ' +
+          "WHERE m.ts IS NOT NULL AND (m.role = 'assistant' OR m.role = 'user')"
+      )
+      .all() as Array<Record<string, unknown>>
+    const byKey = new Map<string, Map<string, DayActivity>>()
+
+    for (const row of rows) {
+      const agent = text(row['agent'])
+      const sessionId = text(row['session_id'])
+      const stamp = text(row['ts'])
+
+      if (!agent || !sessionId || !stamp) {
+        continue
+      }
+
+      const timestamp = Date.parse(stamp)
+      if (!Number.isFinite(timestamp)) {
+        continue
+      }
+
+      const key = `${agent.toLowerCase()}:${sessionId}`
+      const day = dayKey(timestamp)
+      let days = byKey.get(key)
+
+      if (!days) {
+        days = new Map()
+        byKey.set(key, days)
+      }
+
+      const current = days.get(day)
+      if (current) {
+        current.count += 1
+        if (timestamp < current.firstTs) {
+          current.firstTs = timestamp
+        }
+        if (timestamp > current.lastTs) {
+          current.lastTs = timestamp
+        }
+      } else {
+        days.set(day, { day, count: 1, firstTs: timestamp, lastTs: timestamp })
+      }
+    }
+
+    const activity: ActivityMap = new Map()
+    for (const [key, days] of byKey) {
+      activity.set(key, [...days.values()].sort((a, b) => a.day.localeCompare(b.day)))
+    }
+
+    return { activity, error: null }
+  } catch (error) {
+    return { activity: new Map(), error: errorMessage(error) }
+  } finally {
+    db?.close()
+  }
+}
+
+function splitInteger(total: number, weights: number[]): number[] {
+  const value = Math.max(0, Math.round(Number(total) || 0))
+  const weightSum = weights.reduce((sum, weight) => sum + Math.max(0, weight), 0)
+
+  if (value === 0) {
+    return weights.map(() => 0)
+  }
+
+  if (weightSum <= 0) {
+    return weights.map((_, index) => (index === weights.length - 1 ? value : 0))
+  }
+
+  const raw = weights.map(weight => (value * Math.max(0, weight)) / weightSum)
+  const result = raw.map(Math.floor)
+  let remainder = value - result.reduce((sum, item) => sum + item, 0)
+  const order = raw
+    .map((item, index) => ({ index, fraction: item - Math.floor(item) }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index)
+  let cursor = 0
+
+  while (remainder > 0) {
+    result[order[cursor % order.length].index] += 1
+    remainder -= 1
+    cursor += 1
+  }
+
+  return result
+}
+
+function splitFloat(total: number, weights: number[]): number[] {
+  const weightSum = weights.reduce((sum, weight) => sum + Math.max(0, weight), 0)
+
+  if (!Number.isFinite(total) || total === 0) {
+    return weights.map(() => total || 0)
+  }
+
+  if (weightSum <= 0) {
+    return weights.map((_, index) => (index === weights.length - 1 ? total : 0))
+  }
+
+  const result = weights.map(weight => {
+    const raw = (total * Math.max(0, weight)) / weightSum
+    return Math.round(raw * 1e8) / 1e8
+  })
+  const diff = Math.round((total - result.reduce((sum, item) => sum + item, 0)) * 1e8) / 1e8
+  result[result.length - 1] = Math.round((result[result.length - 1] + diff) * 1e8) / 1e8
+  return result
+}
+
+function splitSessionByActivity(
+  session: FullSession,
+  activities: DayActivity[],
+  cutoffDay: string
+): FullSession[] {
+  const activeDays = activities.filter(activity => activity.day >= cutoffDay)
+
+  if (activeDays.length === 0) {
+    return [session]
+  }
+
+  if (activeDays.length === 1 && activeDays[0].day === dayKey(session.dayTs)) {
+    return [session]
+  }
+
+  const weights = activeDays.map(activity => Math.max(1, activity.count))
+  const multiDay = activeDays.length > 1
+  const inputSplit = session.hasBreakdown ? splitInteger(session.inputTokens ?? 0, weights) : null
+  const outputSplit = session.hasBreakdown ? splitInteger(session.outputTokens ?? 0, weights) : null
+  const cacheReadSplit = session.hasBreakdown ? splitInteger(session.cacheReadTokens ?? 0, weights) : null
+  const cacheWriteSplit = session.hasBreakdown ? splitInteger(session.cacheWriteTokens ?? 0, weights) : null
+  const reasoningSplit =
+    session.reasoningTokens !== null ? splitInteger(session.reasoningTokens, weights) : null
+  const totalSplit = session.hasBreakdown
+    ? null
+    : splitInteger(session.totalTokens, weights)
+  const apiSplit = session.apiCalls !== null ? splitInteger(session.apiCalls, weights) : null
+  const toolSplit = session.toolCalls !== null ? splitInteger(session.toolCalls, weights) : null
+  const costSplit = session.costUsd !== null ? splitFloat(session.costUsd, weights) : null
+
+  return activeDays.map((activity, index) => {
+    const input = inputSplit ? inputSplit[index] : null
+    const output = outputSplit ? outputSplit[index] : null
+    const cacheRead = cacheReadSplit ? cacheReadSplit[index] : null
+    const cacheWrite = cacheWriteSplit ? cacheWriteSplit[index] : null
+    const totalTokens = session.hasBreakdown
+      ? (input ?? 0) + (output ?? 0) + (cacheRead ?? 0) + (cacheWrite ?? 0)
+      : totalSplit?.[index] ?? 0
+
+    return {
+      ...session,
+      key: multiDay ? `${session.key}@${activity.day}` : session.key,
+      startedAt: activity.firstTs,
+      endedAt: activity.lastTs,
+      dayTs: activity.firstTs,
+      inputTokens: session.hasBreakdown ? input : null,
+      outputTokens: session.hasBreakdown ? output : null,
+      cacheReadTokens: session.hasBreakdown ? cacheRead : null,
+      cacheWriteTokens: session.hasBreakdown ? cacheWrite : null,
+      reasoningTokens: session.reasoningTokens !== null ? reasoningSplit?.[index] ?? 0 : null,
+      totalTokens,
+      apiCalls: session.apiCalls !== null ? apiSplit?.[index] ?? 0 : null,
+      toolCalls: session.toolCalls !== null ? toolSplit?.[index] ?? 0 : null,
+      costUsd: session.costUsd !== null ? costSplit?.[index] ?? 0 : null
+    }
+  })
+}
+
 /**
  * Reads local Orca ai-vault sessions and Hermes state.db sessions, merges them,
  * and returns a compact session list for the calendar panel to aggregate.
@@ -650,10 +860,39 @@ export function collectCalendarData(options: CollectOptions = {}): CollectedData
     }
   }
 
+  const searchDbPath =
+    options.searchDb === undefined
+      ? vaultPath
+        ? join(dirname(vaultPath), 'session-search.sqlite')
+        : null
+      : options.searchDb
+  let activity: ActivityMap | null = null
+
+  if (searchDbPath && existsSync(searchDbPath)) {
+    const result = readSearchActivity(searchDbPath)
+    if (result.error) {
+      warnings.push(`读取 Orca 消息索引失败：${result.error}`)
+    } else {
+      activity = result.activity
+    }
+  }
+
+  const cutoffDay = dayKey(cutoffMs)
+  const expandedSessions: FullSession[] = []
+
+  for (const session of sessionsByKey.values()) {
+    const activities = activity?.get(session.key)
+    if (activities && activities.length > 0) {
+      expandedSessions.push(...splitSessionByActivity(session, activities, cutoffDay))
+    } else {
+      expandedSessions.push(session)
+    }
+  }
+
   const summaryFiles =
     options.summariesFiles !== undefined ? options.summariesFiles : defaultSummaryFiles(hermesPath)
   const summaries = readSummaries(summaryFiles)
-  const sessions = [...sessionsByKey.values()].sort((a, b) => b.startedAt - a.startedAt)
+  const sessions = expandedSessions.sort((a, b) => b.startedAt - a.startedAt)
   const summaryDays = Object.keys(summaries.days).length
 
   return {
@@ -691,7 +930,8 @@ function toLightSession(session: FullSession): CalendarSession {
     costUsd: session.costUsd,
     costEstimated: session.costEstimated,
     hasBreakdown: session.hasBreakdown,
-    project: session.project
+    project: session.project,
+    routine: session.routine
   }
 }
 
@@ -715,6 +955,7 @@ export function normalizeYm(value: unknown, fallbackToday: string): string {
 function emptyDayStats(): DayStats {
   return {
     sessions: 0,
+    routineSessions: 0,
     input: 0,
     output: 0,
     cacheRead: 0,
@@ -738,6 +979,9 @@ function buildDayStats(sessions: FullSession[]): Record<string, DayStats> {
     const key = dayKey(session.dayTs)
     const day = byDay[key] ?? (byDay[key] = emptyDayStats())
     day.sessions += 1
+    if (session.routine) {
+      day.routineSessions += 1
+    }
 
     if (session.hasBreakdown) {
       const input = Math.max(0, Number(session.inputTokens) || 0)

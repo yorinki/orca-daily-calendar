@@ -228,6 +228,7 @@
   function emptyStats() {
     return {
       sessions: 0,
+      routineSessions: 0,
       tokens: 0,
       input: 0,
       output: 0,
@@ -248,6 +249,9 @@
 
   function addStats(stats, session, includeCache) {
     stats.sessions += 1
+    if (session.routine) {
+      stats.routineSessions += 1
+    }
     stats.tokens += tokensOf(session, includeCache)
 
     if (session.hasBreakdown) {
@@ -377,6 +381,7 @@
         activeDays += 1
       }
       stats.sessions += Number(day.sessions) || 0
+      stats.routineSessions += Number(day.routineSessions) || 0
       stats.tokens += Number(state.includeCache ? day.all : day.billed) || 0
       stats.input += Number(day.input) || 0
       stats.output += Number(day.output) || 0
@@ -428,6 +433,7 @@
       // Day totals cover the whole range; keep them authoritative for numbers.
       if (totals) {
         stats.sessions = totals.sessions
+        stats.routineSessions = totals.routineSessions
         stats.input = totals.input
         stats.output = totals.output
         stats.cacheRead = totals.cacheRead
@@ -501,6 +507,10 @@
     return state.includeCache ? '含缓存' : '计费'
   }
 
+  function workSessionCount(stats) {
+    return Math.max(0, (Number(stats.sessions) || 0) - (Number(stats.routineSessions) || 0))
+  }
+
   function headerHtml(view) {
     const stats = view.monthStats
     const weekHint =
@@ -508,6 +518,8 @@
         ? `第 ${Math.ceil((view.now.getDate() + view.firstPad) / 7)} 周`
         : `${view.daysInMonth} 天`
     const monthTokens = stats.tokens
+    const workCount = workSessionCount(stats)
+    const routineCount = stats.routineSessions
 
     return `
       <header class="hd-head">
@@ -518,9 +530,9 @@
             <span class="hd-week">${weekHint}</span>
           </div>
           <div class="hd-sub">
-            <b>${view.activeDays} 天活跃</b> · ${stats.sessions} 个会话 · ${fmtTok(monthTokens)} token（${modeLabel()}）${
-              stats.estimated ? ' · 费用含估算' : ''
-            }
+            <b>${view.activeDays} 天活跃</b> · ${workCount} 个工作会话${
+              routineCount > 0 ? `（另 ${routineCount} 个定时/后台）` : ''
+            } · ${fmtTok(monthTokens)} token（${modeLabel()}）${stats.estimated ? ' · 费用含估算' : ''}
           </div>
         </div>
         <div class="hd-actions">
@@ -552,6 +564,9 @@
   function kpisHtml(view) {
     const stats = view.monthStats
     const prev = view.prevStats
+    const workCount = workSessionCount(stats)
+    const prevWorkCount = workSessionCount(prev)
+    const routineCount = stats.routineSessions
     const tokens = stats.tokens
     const prevTokens = prev.tokens
     const costText = stats.hasCost ? `${stats.estimated ? '≈' : ''}${money(stats.cost)}` : '—'
@@ -569,10 +584,10 @@
     return `
       <div class="hd-kpis">
         ${kpiHtml({
-          deltaValue: delta(stats.sessions, prev.sessions),
-          label: '会话',
-          sub: `${stats.apiCalls} 次 API 调用`,
-          value: stats.sessions
+          deltaValue: delta(workCount, prevWorkCount),
+          label: '工作会话',
+          sub: `${routineCount > 0 ? `${routineCount} 个定时/后台 · ` : ''}${stats.apiCalls} 次 API 调用`,
+          value: workCount
         })}
         ${kpiHtml({
           deltaValue: delta(tokens, prevTokens),
@@ -602,18 +617,108 @@
 
   /* ───────────── month calendar card ───────────── */
 
+  function clipText(text, limit) {
+    const value = String(text || '')
+    return value.length > limit ? `${value.slice(0, limit - 1)}…` : value
+  }
+
+  function sessionWeight(session) {
+    return (
+      (Number(session.inputTokens) || 0) + (Number(session.outputTokens) || 0) ||
+      Number(session.totalTokens) ||
+      0
+    )
+  }
+
   function dayStory(sessions) {
-    const weight = session => (Number(session.inputTokens) || 0) + (Number(session.outputTokens) || 0) || (Number(session.totalTokens) || 0)
-    const ordered = sessions.slice().sort((a, b) => weight(b) - weight(a))
+    const ordered = sessions.slice().sort((a, b) => sessionWeight(b) - sessionWeight(a))
     const titles = [...new Set(ordered.map(session => String(session.title || '').trim()).filter(Boolean))]
     if (!titles.length) {
       return ''
     }
-    const clip = (text, limit) => (text.length > limit ? `${text.slice(0, limit - 1)}…` : text)
     if (titles.length === 1) {
-      return clip(titles[0], 19)
+      return clipText(titles[0], 19)
     }
-    return `${clip(titles[0], 10)}；${clip(titles[1], 10)}`
+    return `${clipText(titles[0], 10)}；${clipText(titles[1], 10)}`
+  }
+
+  function hasOtherAgentWork(sessions) {
+    return (sessions || []).some(
+      session => !session.routine && String(session.agent || '').toLowerCase() !== 'hermes'
+    )
+  }
+
+  /**
+   * Day-cell headline: prefer work from all agents; fall back to the Hermes
+   * daily-summaries.json text only on days without non-Hermes work.
+   */
+  function dayHeadline(cell) {
+    const sessions = cell.sessions || []
+    if (!sessions.length) {
+      return ''
+    }
+    const work = sessions.filter(session => !session.routine)
+    if (!hasOtherAgentWork(sessions) && cell.summary) {
+      return cell.summary
+    }
+    return dayStory(work.length ? work : sessions) || cell.summary || ''
+  }
+
+  function dailyDigestHtml(sessions) {
+    const work = (sessions || []).filter(session => !session.routine)
+    if (!work.length) {
+      return ''
+    }
+    const groups = new Map()
+
+    for (const session of work) {
+      const project = session.project || '未知项目'
+      let group = groups.get(project)
+      if (!group) {
+        group = { project, tokens: 0, sessions: 0, agents: new Set(), entries: new Map() }
+        groups.set(project, group)
+      }
+      const weight = sessionWeight(session)
+      group.tokens += weight
+      group.sessions += 1
+      group.agents.add(agentLabel(session.agent))
+      const title = String(session.title || '').trim()
+      if (title) {
+        let entry = group.entries.get(title)
+        if (!entry) {
+          entry = { title, tokens: 0, agents: new Set() }
+          group.entries.set(title, entry)
+        }
+        entry.tokens += weight
+        entry.agents.add(agentLabel(session.agent))
+      }
+    }
+
+    const orderedGroups = [...groups.values()].sort((a, b) => b.tokens - a.tokens || b.sessions - a.sessions)
+    const rows = orderedGroups
+      .slice(0, 4)
+      .map(group => {
+        const entries = [...group.entries.values()].sort((a, b) => b.tokens - a.tokens)
+        const shown = entries.slice(0, 3).map(entry => esc(clipText(entry.title, 44)))
+        let titles = shown.join('、')
+        if (entries.length > shown.length) {
+          titles += ` 等 ${entries.length} 项`
+        }
+        if (!titles) {
+          titles = `${group.sessions} 个会话`
+        }
+        return `<div class="hd-digest-row">
+          <div class="hd-digest-head"><b>${esc(group.project)}</b><span>${esc([...group.agents].join(' / '))}</span></div>
+          <div class="hd-digest-titles">${titles}</div>
+        </div>`
+      })
+      .join('')
+    const more =
+      orderedGroups.length > 4
+        ? `<div class="hd-digest-more">另有 ${orderedGroups.length - 4} 个项目</div>`
+        : ''
+
+    return `<div class="hd-digest">${rows}${more}</div>`
   }
 
   function dayCellHtml(cell, view) {
@@ -624,18 +729,24 @@
     const stats = cell.stats
     const tokens = stats.tokens
     const ratio = view.maxTokens > 0 ? Math.min(1, tokens / view.maxTokens) : 0
-    const story = cell.summary || dayStory(cell.sessions)
-    const aiStory = Boolean(cell.summary)
+    const story = dayHeadline(cell)
+    const aiStory = Boolean(cell.summary) && story === cell.summary
     const isToday = cell.key === todayKey()
     const isSelected = cell.key === state.selected
     const weekend = [5, 6].includes(mondayIndex(cell.date))
+    const visualSessions = cell.sessions.filter(session => !session.routine)
+    const dotSessions = visualSessions.length ? visualSessions : cell.sessions
     const models = [
-      ...new Set(cell.sessions.map(session => (session.model ? modelFamily(session.model) : agentLabel(session.agent))))
+      ...new Set(dotSessions.map(session => (session.model ? modelFamily(session.model) : agentLabel(session.agent))))
     ].slice(0, 4)
+    const workCount = workSessionCount(stats)
+    const visibleCount = visualSessions.length || cell.sessions.length
     const cost = cell.cost
     const tip =
       tokens > 0
-        ? `${cell.key}\n${fmtTok(tokens)} token（${modeLabel()}）\n输入 ${fmtTok(stats.input)} · 输出 ${fmtTok(stats.output)} · 缓存 ${fmtTok(stats.cacheRead + stats.cacheWrite)}\n${stats.sessions} 个会话${stats.apiCalls ? ` · ${stats.apiCalls} 次 API` : ''}${stats.toolCalls ? ` · ${stats.toolCalls} 次工具` : ''}${cost ? `\n${cost.estimated ? '≈' : ''}${money(cost.value)}` : ''}`
+        ? `${cell.key}\n${fmtTok(tokens)} token（${modeLabel()}）\n输入 ${fmtTok(stats.input)} · 输出 ${fmtTok(stats.output)} · 缓存 ${fmtTok(stats.cacheRead + stats.cacheWrite)}\n${workCount} 个工作会话${
+            stats.routineSessions ? ` · ${stats.routineSessions} 个定时/后台` : ''
+          }${stats.apiCalls ? ` · ${stats.apiCalls} 次 API` : ''}${stats.toolCalls ? ` · ${stats.toolCalls} 次工具` : ''}${cost ? `\n${cost.estimated ? '≈' : ''}${money(cost.value)}` : ''}`
         : cell.key
     const tint =
       ratio > 0
@@ -652,11 +763,11 @@
         ${
           story
             ? `<span class="hd-daytitle${aiStory ? ' is-summary' : ''}">${esc(story)}</span>`
-            : tokens > 0
-              ? `<span class="hd-daytitle is-faint">${stats.sessions} 个会话</span>`
+            : workCount > 0 || stats.sessions > 0
+              ? `<span class="hd-daytitle is-faint">${workCount > 0 ? `${workCount} 个工作会话` : `${stats.sessions} 个会话`}</span>`
               : ''
         }
-        ${cell.sessions.length > 1 ? `<span class="hd-daymore">+${cell.sessions.length - 1} 个会话</span>` : ''}
+        ${visibleCount > 1 ? `<span class="hd-daymore">+${visibleCount - 1} 个会话</span>` : ''}
         <div class="hd-dayfoot">
           <span class="hd-dots">${models
             .map(model => `<i class="hd-dot" style="background:${colorFor(model)}" title="${esc(model)}"></i>`)
@@ -684,7 +795,7 @@
       <section class="hd-card">
         <header class="hd-card-head">
           <div class="hd-card-title"><i></i>月历<span class="hd-card-hint">点击任意一天看详情</span></div>
-          <span class="hd-card-hint">${view.monthSessions.length ? `${view.monthSessions.length} 条会话` : ''}</span>
+          <span class="hd-card-hint">${workSessionCount(view.monthStats) ? `${workSessionCount(view.monthStats)} 个工作会话` : ''}</span>
         </header>
         <div class="hd-week">${WEEKDAYS.map((label, index) => `<span class="${index > 4 ? 'we' : ''}">${label}</span>`).join('')}</div>
         <div class="hd-grid">${view.cells.map(cell => dayCellHtml(cell, view)).join('')}</div>
@@ -747,6 +858,7 @@
     const fields = [
       detailItem('会话 ID', detail.id),
       detailItem('Agent', agentLabel(detail.agent)),
+      detailItem('类型', detail.routine ? '定时 / 后台' : '工作会话'),
       detailItem('模型', detail.model || '未知'),
       detailItem('项目', detail.cwd || detail.project || '—'),
       detailItem('分支', detail.branch || '—'),
@@ -784,6 +896,7 @@
     const chipLabel = session.model || agentLabel(session.agent)
     const isOpen = state.expanded === session.key
     const meta = [
+      session.routine ? '<span class="hd-chip hd-chip-routine">后台</span>' : '',
       `<span class="hd-chip"><i style="background:${colorFor(sessionColorKey(session))}"></i>${esc(chipLabel)}</span>`,
       `<span>${fmtTok(tokens)} tok</span>`,
       session.toolCalls !== null && session.toolCalls !== undefined ? `<span>${session.toolCalls} 工具</span>` : '',
@@ -796,7 +909,7 @@
       .join('')
 
     return `
-      <div class="hd-session-wrap${isOpen ? ' is-open' : ''}">
+      <div class="hd-session-wrap${isOpen ? ' is-open' : ''}${session.routine ? ' is-routine' : ''}">
         <button type="button" class="hd-session" data-action="toggle-session" data-session="${esc(session.key)}" aria-expanded="${isOpen}">
           <span class="hd-session-time">${hhmm(session.startedAt)}</span>
           <span class="hd-session-body">
@@ -813,9 +926,18 @@
     const date = parseDay(key)
     const stats = dayStats(key)
     const sessions = state.byDay.get(key) || []
-    const ordered = sessions.slice().sort((a, b) => a.startedAt - b.startedAt)
+    const ordered = sessions
+      .slice()
+      .sort((a, b) => Number(Boolean(a.routine)) - Number(Boolean(b.routine)) || a.startedAt - b.startedAt)
     const summary = state.summaries[key] || ''
     const isToday = key === todayKey()
+    const workSessions = ordered.filter(session => !session.routine)
+    const routineCount = ordered.length - workSessions.length
+    const otherWork = workSessions.filter(session => String(session.agent || '').toLowerCase() !== 'hermes')
+    // Hermes cron writes daily-summaries.json from Hermes sessions only; use it only on Hermes-only days.
+    const showHermesSummary = Boolean(summary) && otherWork.length === 0
+    const digestSessions = otherWork.length > 0 ? workSessions : workSessions.length > 0 && !summary ? workSessions : []
+    const digest = digestSessions.length > 0 ? dailyDigestHtml(digestSessions) : ''
     const costText = stats.hasCost ? `${stats.estimated ? '≈' : ''}${money(stats.cost)}` : '—'
     const breakdownNote =
       stats.unknownBreakdownSessions > 0
@@ -829,7 +951,11 @@
         : stats.unknownCostSessions > 0 && stats.sessions > 0
           ? '无费用明细'
           : ''
-    const metaParts = [`${stats.sessions} 个会话`]
+    const workCount = Math.max(0, stats.sessions - stats.routineSessions)
+    const metaParts = [`${workCount} 个工作会话`]
+    if (stats.routineSessions > 0) {
+      metaParts.push(`${stats.routineSessions} 个定时/后台`)
+    }
     if (stats.apiCalls > 0) {
       metaParts.push(`${stats.apiCalls} 次 API`)
     }
@@ -854,9 +980,17 @@
           </div>
         </div>
         ${
-          summary
+          digest
             ? `<div class="hd-story">
-                <div class="hd-story-head"><b>AI 小结</b>模型按当天会话写的</div>
+                <div class="hd-story-head"><b>当天工作</b>合并各 Agent 会话 · ${workSessions.length} 条</div>
+                ${digest}
+              </div>`
+            : ''
+        }
+        ${
+          showHermesSummary
+            ? `<div class="hd-story">
+                <div class="hd-story-head"><b>AI 小结</b>按 Hermes 会话生成</div>
                 <div>${esc(summary)}</div>
               </div>`
             : ''
@@ -1188,8 +1322,8 @@
         <div>${vaultText} · ${hermesText} · ${summaryText} · 更新于 ${esc(formatStamp(data.generatedAt))}${
           summaryStamp ? `（小结生成于 ${esc(summaryStamp)}）` : ''
         }</div>
-        <div>口径：按会话开始时间（本地时区）归入当天；跨天旧会话归入最近活动日。Token「含缓存」= 输入 + 输出 + 缓存读写，「计费」= 输入 + 输出；没有逐项明细的 Orca 会话在两种口径下都按总 token 计。</div>
-        <div>费用优先用真实或后端计价，缺失时按内置官方价快照估算（≈）；没有逐项明细的会话不估算费用。每日「AI 小结」读取 Hermes 的 daily-summaries.json（由定时任务更新）。数据范围：最近 ${rangeDays} 天。</div>
+        <div>口径：长会话按 Orca 消息索引的每条消息时间拆分到实际活跃的每一天（Token / 费用按消息数比例分摊），其余按会话开始时间（本地时区）归入当天。Token「含缓存」= 输入 + 输出 + 缓存读写，「计费」= 输入 + 输出；没有逐项明细的 Orca 会话在两种口径下都按总 token 计。</div>
+        <div>每日摘要：有 Orca 其它 Agent 的工作会话时，按各 Agent 会话标题自动汇总，不采用 Hermes 单独生成的小结；仅在 Hermes 会话为主的日期显示 daily-summaries.json 的 AI 小结。定时 / 后台会话（Hermes cron、Look around、Tidy-up）计入 Token 与费用，但不计入工作会话数和每日摘要。费用优先用真实或后端计价，缺失时按内置官方价快照估算（≈）。数据范围：最近 ${rangeDays} 天。</div>
       </footer>`
   }
 

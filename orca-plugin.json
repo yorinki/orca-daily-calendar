@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "daily-calendar",
   "name": "每日活动日历",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "每日活动日历：按天回看 Orca 与 Hermes 的 AI 会话，统计 Token、费用、活跃时段、模型 / Agent / 项目分布，并提供半年热力图。Daily activity calendar for your Orca & Hermes sessions: tokens, cost, hourly activity, model/agent/project breakdowns and a half-year heatmap.",
   "license": "MIT",
   "author": {

@@ -655,6 +655,53 @@ button:focus-visible {
   font-weight: 600;
 }
 
+.hd-digest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hd-digest-row {
+  min-width: 0;
+}
+
+.hd-digest-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.hd-digest-head b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--cal-fg);
+}
+
+.hd-digest-head span {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  color: var(--cal-muted-fg);
+}
+
+.hd-digest-titles {
+  margin-top: 1px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--cal-fg);
+  opacity: 0.86;
+  word-break: break-word;
+}
+
+.hd-digest-more {
+  font-size: 9.5px;
+  color: var(--cal-muted-fg);
+}
+
 .hd-pills {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -838,6 +885,20 @@ button:focus-visible {
   width: 5px;
   height: 5px;
   border-radius: 999px;
+}
+
+.hd-chip-routine {
+  border: 1px solid color-mix(in oklab, var(--cal-border) 85%, transparent);
+  background: color-mix(in oklab, var(--cal-muted-fg) 9%, transparent);
+  color: var(--cal-muted-fg);
+}
+
+.hd-session-wrap.is-routine .hd-session {
+  opacity: 0.78;
+}
+
+.hd-session-wrap.is-routine .hd-session-title {
+  color: var(--cal-muted-fg);
 }
 
 .hd-session-detail {

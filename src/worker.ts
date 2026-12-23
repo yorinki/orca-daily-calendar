@@ -77,13 +77,55 @@ export function createCalendarService(deps: CalendarHandlerDeps = {}) {
   }
 
   async function session(input?: SessionInput): Promise<FullSession | null> {
-    const key = input && typeof input.key === 'string' ? input.key : ''
-    if (!key) {
+    const requestedKey = input && typeof input.key === 'string' ? input.key : ''
+    if (!requestedKey) {
       return null
     }
+    // Day slices are keyed `${baseKey}@YYYY-MM-DD`; the detail shows the whole session.
+    const baseKey = requestedKey.replace(/@\d{4}-\d{2}-\d{2}$/, '')
     const collected = await load({ days: input?.days })
-    const found = collected.sessions.find(item => item.key === key)
-    return found ? { ...found } : null
+    const matches = collected.sessions.filter(
+      item => item.key === baseKey || item.key === requestedKey || item.key.startsWith(`${baseKey}@`)
+    )
+
+    if (matches.length === 0) {
+      return null
+    }
+
+    if (matches.length === 1) {
+      return { ...matches[0] }
+    }
+
+    const first = matches[0]
+    const sumNullable = (pick: (item: FullSession) => number | null): number | null =>
+      matches.every(item => pick(item) !== null)
+        ? matches.reduce((sum, item) => sum + (pick(item) ?? 0), 0)
+        : null
+    const maxNullable = (pick: (item: FullSession) => number | null): number | null => {
+      const values = matches.map(pick).filter((value): value is number => value !== null)
+      return values.length ? Math.max(...values) : null
+    }
+    const startedAt = Math.min(...matches.map(item => item.startedAt))
+    const endedAt = Math.max(...matches.map(item => item.endedAt ?? item.startedAt))
+
+    return {
+      ...first,
+      key: baseKey,
+      startedAt,
+      endedAt,
+      dayTs: startedAt,
+      inputTokens: sumNullable(item => item.inputTokens),
+      outputTokens: sumNullable(item => item.outputTokens),
+      cacheReadTokens: sumNullable(item => item.cacheReadTokens),
+      cacheWriteTokens: sumNullable(item => item.cacheWriteTokens),
+      reasoningTokens: sumNullable(item => item.reasoningTokens),
+      totalTokens: matches.reduce((sum, item) => sum + item.totalTokens, 0),
+      apiCalls: sumNullable(item => item.apiCalls),
+      toolCalls: sumNullable(item => item.toolCalls),
+      costUsd: sumNullable(item => item.costUsd),
+      messageCount: maxNullable(item => item.messageCount),
+      routine: matches.some(item => item.routine)
+    }
   }
 
   return { data, month, session }

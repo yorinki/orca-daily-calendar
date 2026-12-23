@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { assert, test } from 'orca/testing'
-import { clampDays, collectCalendarData, dayKey } from './data'
+import { clampDays, collectCalendarData, dayKey, isRoutineSession, toPanelData } from './data'
 
 function createFixtures(root: string) {
   const now = new Date(2026, 11, 22, 12, 0, 0).getTime()
@@ -212,12 +212,14 @@ test('merges Hermes and Orca vault sessions with summaries', () => {
 
     const h2 = data.sessions.find(session => session.key === 'hermes:h2')
     assert.equal(h2?.title, '未命名会话')
+    assert.equal(h2?.routine, true)
     assert.equal(h2?.costUsd, 0.5)
     assert.equal(h2?.costSource, 'backend')
     assert.equal(h2?.costEstimated, false)
 
     const c1 = data.sessions.find(session => session.key === 'claude:c1')
     assert.ok(c1)
+    assert.equal(c1?.routine, false)
     assert.equal(c1?.hasBreakdown, false)
     assert.equal(c1?.totalTokens, 500_000)
     assert.equal(c1?.costUsd, null)
@@ -236,7 +238,7 @@ test('merges Hermes and Orca vault sessions with summaries', () => {
     assert.equal(data.sources.summaries.days, 2)
     assert.equal(data.today, dayKey(now))
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 })
   }
 })
 
@@ -262,4 +264,157 @@ test('clamps the requested range', () => {
   assert.equal(clampDays(1), 7)
   assert.equal(clampDays(1000), 730)
   assert.equal(clampDays(45.6), 46)
+})
+
+test('classifies background sessions as routine', () => {
+  assert.equal(isRoutineSession('hermes', '信息差雷达 · Dec 23 08:12', 'cron'), true)
+  assert.equal(isRoutineSession('hermes', '跨天对话', 'desktop'), false)
+  assert.equal(isRoutineSession('claude', 'Look around', 'orca'), true)
+  assert.equal(isRoutineSession('claude', 'Tidy-up', 'orca'), true)
+  assert.equal(isRoutineSession('claude', '修复登录流程', 'orca'), false)
+  assert.equal(isRoutineSession('codex', '我想学习投资', 'orca'), false)
+})
+
+test('splits multi-day sessions by real message activity and keeps totals exact', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'daily-calendar-split-'))
+  const day1 = new Date(2026, 11, 21, 10, 0, 0).getTime()
+  const day2 = new Date(2026, 11, 22, 11, 0, 0).getTime()
+  const now = new Date(2026, 11, 22, 12, 0, 0).getTime()
+
+  try {
+    // Hermes state.db: one two-day conversation with full token breakdown.
+    const hermesDb = new DatabaseSync(join(dir, 'state.db'))
+    hermesDb.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY, source TEXT, model TEXT, started_at REAL, ended_at REAL,
+        last_activity_at REAL, title TEXT, message_count INTEGER, tool_call_count INTEGER,
+        input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER,
+        cache_write_tokens INTEGER, reasoning_tokens INTEGER, estimated_cost_usd REAL,
+        actual_cost_usd REAL, api_call_count INTEGER, cwd TEXT, hidden INTEGER DEFAULT 0
+      )
+    `)
+    hermesDb.prepare(`INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      'h-multi',
+      'desktop',
+      'deepseek-v4.1-flash',
+      day1 / 1000,
+      day2 / 1000 + 300,
+      day2 / 1000 + 300,
+      '跨天对话',
+      10,
+      4,
+      100,
+      50,
+      1000,
+      0,
+      0,
+      0,
+      null,
+      4,
+      'D:/proj',
+      0
+    )
+    hermesDb.close()
+
+    // Orca ai-vault: one multi-day Claude session and one background Look around.
+    const vault = new DatabaseSync(join(dir, 'vault.sqlite'))
+    vault.exec('CREATE TABLE rows (path TEXT PRIMARY KEY, session TEXT)')
+    const insertRow = vault.prepare('INSERT INTO rows (path, session) VALUES (?, ?)')
+    insertRow.run(
+      'claude-multi',
+      JSON.stringify({
+        agent: 'claude',
+        sessionId: 'c-multi',
+        title: '跨天开发任务',
+        model: 'claude-sonnet-5',
+        createdAt: new Date(day1).toISOString(),
+        updatedAt: new Date(day2 + 120_000).toISOString(),
+        totalTokens: 1000,
+        messageCount: 10
+      })
+    )
+    insertRow.run(
+      'claude-look',
+      JSON.stringify({
+        agent: 'claude',
+        sessionId: 'look',
+        title: 'Look around',
+        createdAt: new Date(day2).toISOString(),
+        updatedAt: new Date(day2 + 60_000).toISOString(),
+        totalTokens: 0
+      })
+    )
+    vault.close()
+
+    // session-search.sqlite: per-message timestamps.
+    const search = new DatabaseSync(join(dir, 'session-search.sqlite'))
+    search.exec(`
+      CREATE TABLE sessions (id INTEGER PRIMARY KEY, agent TEXT, session_id TEXT, title TEXT);
+      CREATE TABLE messages (id INTEGER PRIMARY KEY, session_row_id INTEGER, role TEXT, ts TEXT);
+    `)
+    const insertSearchSession = search.prepare('INSERT INTO sessions (id, agent, session_id, title) VALUES (?, ?, ?, ?)')
+    const insertMessage = search.prepare('INSERT INTO messages (session_row_id, role, ts) VALUES (?, ?, ?)')
+    insertSearchSession.run(1, 'hermes', 'h-multi', '跨天对话')
+    insertSearchSession.run(2, 'claude', 'c-multi', '跨天开发任务')
+    insertSearchSession.run(3, 'claude', 'look', 'Look around')
+    // h-multi: 1 message each day (equal split).
+    insertMessage.run(1, 'assistant', new Date(day1 + 10 * 60_000).toISOString())
+    insertMessage.run(1, 'assistant', new Date(day2 + 10 * 60_000).toISOString())
+    // c-multi: 3 messages on day 1, 1 message on day 2 -> 750 / 250 tokens.
+    insertMessage.run(2, 'user', new Date(day1 + 5 * 60_000).toISOString())
+    insertMessage.run(2, 'assistant', new Date(day1 + 6 * 60_000).toISOString())
+    insertMessage.run(2, 'assistant', new Date(day1 + 7 * 60_000).toISOString())
+    insertMessage.run(2, 'assistant', new Date(day2 + 15 * 60_000).toISOString())
+    insertMessage.run(3, 'assistant', new Date(day2 + 20 * 60_000).toISOString())
+    search.close()
+
+    const data = collectCalendarData({
+      days: 30,
+      now,
+      hermesStateDb: join(dir, 'state.db'),
+      vaultDb: join(dir, 'vault.sqlite'),
+      searchDb: join(dir, 'session-search.sqlite'),
+      summariesFiles: []
+    })
+
+    const cSlices = data.sessions.filter(session => session.key.startsWith('claude:c-multi'))
+    assert.equal(cSlices.length, 2)
+    const cDay1 = cSlices.find(session => session.key === `claude:c-multi@${dayKey(day1)}`)
+    const cDay2 = cSlices.find(session => session.key === `claude:c-multi@${dayKey(day2)}`)
+    assert.ok(cDay1 && cDay2)
+    assert.equal(cDay1?.totalTokens, 750)
+    assert.equal(cDay2?.totalTokens, 250)
+    assert.equal(cDay1?.startedAt, day1 + 5 * 60_000)
+    assert.equal(cDay1?.endedAt, day1 + 7 * 60_000)
+    assert.equal(cDay2?.startedAt, day2 + 15 * 60_000)
+    assert.equal(cDay1?.routine, false)
+
+    const hSlices = data.sessions.filter(session => session.key.startsWith('hermes:h-multi'))
+    assert.equal(hSlices.length, 2)
+    for (const slice of hSlices) {
+      assert.equal(slice.inputTokens, 50)
+      assert.equal(slice.outputTokens, 25)
+      assert.equal(slice.cacheReadTokens, 500)
+      assert.equal(slice.totalTokens, 575)
+      assert.equal(slice.hasBreakdown, true)
+    }
+
+    const look = data.sessions.find(session => session.key.startsWith('claude:look'))
+    assert.equal(look?.routine, true)
+
+    const panel = toPanelData(data, '2026-12')
+    const stats = panel.dayStats[dayKey(day1)]
+    assert.equal(stats.routineSessions, 0)
+    assert.equal(stats.all, 750 + 575)
+    assert.equal(panel.dayStats[dayKey(day2)].routineSessions, 1)
+    assert.equal(panel.dayStats[dayKey(day2)].all, 250 + 575)
+    assert.equal(panel.dayStats[dayKey(day1)].sessions + panel.dayStats[dayKey(day2)].sessions, 5)
+    assert.equal(panel.month.sessions.length, 5)
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 })
+    } catch {
+      // Windows can briefly hold a read-only handle on the search database.
+    }
+  }
 })

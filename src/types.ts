@@ -2,12 +2,12 @@ export type SessionCostSource = 'actual' | 'backend' | 'price'
 
 /** Lightweight session row sent with a month payload. */
 export type CalendarSession = {
-  /** Stable key: `${agent}:${sessionId}`. */
+  /** Stable key: `${agent}:${sessionId}`; multi-day sessions use `${key}@YYYY-MM-DD` per active day. */
   key: string
   agent: string
   model: string | null
   title: string
-  /** Session start, Unix ms. */
+  /** Session start (or first activity of the day for a day slice), Unix ms. */
   startedAt: number
   /** Last known activity / end, Unix ms. */
   endedAt: number | null
@@ -27,6 +27,8 @@ export type CalendarSession = {
   hasBreakdown: boolean
   /** Project folder name derived from cwd; avoids shipping full paths in the list. */
   project: string
+  /** Hermes cron jobs and Orca background jobs (Look around / Tidy-up). */
+  routine: boolean
 }
 
 /** Full session record kept by the worker and fetched when a row is expanded. */
@@ -44,6 +46,7 @@ export type FullSession = CalendarSession & {
 /** Per-day aggregate kept for the whole range (small, mode-independent). */
 export type DayStats = {
   sessions: number
+  routineSessions: number
   input: number
   output: number
   cacheRead: number
