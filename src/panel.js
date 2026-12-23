@@ -42,7 +42,8 @@
     byDay: new Map(),
     dayStats: {},
     hourHeat: [],
-    summaries: {}
+    summaries: {},
+    summaryScopes: {}
   }
 
   let requestId = 0
@@ -348,6 +349,8 @@
     state.hourHeat = data && Array.isArray(data.hourHeat) ? data.hourHeat : []
     state.summaries =
       data && data.summaries && typeof data.summaries === 'object' ? data.summaries : {}
+    state.summaryScopes =
+      data && data.summaryScopes && typeof data.summaryScopes === 'object' ? data.summaryScopes : {}
     applyMonthSessions(data && data.month ? data.month : { ym: currentYm(), sessions: [] })
 
     const today = (data && data.today) || todayKey()
@@ -648,9 +651,14 @@
     )
   }
 
+  function isAllAgentSummary(key) {
+    return state.summaryScopes[key] === 'all-agents'
+  }
+
   /**
-   * Day-cell headline: prefer work from all agents; fall back to the Hermes
-   * daily-summaries.json text only on days without non-Hermes work.
+   * Day-cell headline: an all-agents Hermes summary is trusted everywhere; a
+   * Hermes-only summary is used only on days without non-Hermes work; otherwise
+   * build the story from the sessions themselves.
    */
   function dayHeadline(cell) {
     const sessions = cell.sessions || []
@@ -658,6 +666,9 @@
       return ''
     }
     const work = sessions.filter(session => !session.routine)
+    if (cell.summary && isAllAgentSummary(cell.key)) {
+      return cell.summary
+    }
     if (!hasOtherAgentWork(sessions) && cell.summary) {
       return cell.summary
     }
@@ -934,9 +945,17 @@
     const workSessions = ordered.filter(session => !session.routine)
     const routineCount = ordered.length - workSessions.length
     const otherWork = workSessions.filter(session => String(session.agent || '').toLowerCase() !== 'hermes')
-    // Hermes cron writes daily-summaries.json from Hermes sessions only; use it only on Hermes-only days.
-    const showHermesSummary = Boolean(summary) && otherWork.length === 0
-    const digestSessions = otherWork.length > 0 ? workSessions : workSessions.length > 0 && !summary ? workSessions : []
+    const allAgentSummary = Boolean(summary) && isAllAgentSummary(key)
+    // Newer Hermes runs summarize Orca's other agents too (scope: all-agents);
+    // older entries cover Hermes only, so use them only on Hermes-only days.
+    const showHermesSummary = Boolean(summary) && (allAgentSummary || otherWork.length === 0)
+    const digestSessions = allAgentSummary
+      ? []
+      : otherWork.length > 0
+        ? workSessions
+        : workSessions.length > 0 && !summary
+          ? workSessions
+          : []
     const digest = digestSessions.length > 0 ? dailyDigestHtml(digestSessions) : ''
     const costText = stats.hasCost ? `${stats.estimated ? '≈' : ''}${money(stats.cost)}` : '—'
     const breakdownNote =
@@ -990,7 +1009,7 @@
         ${
           showHermesSummary
             ? `<div class="hd-story">
-                <div class="hd-story-head"><b>AI 小结</b>按 Hermes 会话生成</div>
+                <div class="hd-story-head"><b>AI 小结</b>${allAgentSummary ? '合并 Orca 各 Agent 会话生成' : '按 Hermes 会话生成'}</div>
                 <div>${esc(summary)}</div>
               </div>`
             : ''
@@ -1323,7 +1342,7 @@
           summaryStamp ? `（小结生成于 ${esc(summaryStamp)}）` : ''
         }</div>
         <div>口径：长会话按 Orca 消息索引的每条消息时间拆分到实际活跃的每一天（Token / 费用按消息数比例分摊），其余按会话开始时间（本地时区）归入当天。Token「含缓存」= 输入 + 输出 + 缓存读写，「计费」= 输入 + 输出；没有逐项明细的 Orca 会话在两种口径下都按总 token 计。</div>
-        <div>每日摘要：有 Orca 其它 Agent 的工作会话时，按各 Agent 会话标题自动汇总，不采用 Hermes 单独生成的小结；仅在 Hermes 会话为主的日期显示 daily-summaries.json 的 AI 小结。定时 / 后台会话（Hermes cron、Look around、Tidy-up）计入 Token 与费用，但不计入工作会话数和每日摘要。费用优先用真实或后端计价，缺失时按内置官方价快照估算（≈）。数据范围：最近 ${rangeDays} 天。</div>
+        <div>每日摘要：Hermes 定时任务读取 Hermes 与 Orca 其它 Agent 的会话后生成 AI 小结（标注 all-agents），此时直接显示该小结；旧条目或不含其它 Agent 的小结只在 Hermes 会话为主的日期显示，其余日期按各 Agent 工作会话标题自动汇总。定时 / 后台会话（Hermes cron、Look around、Tidy-up）计入 Token 与费用，但不计入工作会话数和每日摘要。费用优先用真实或后端计价，缺失时按内置官方价快照估算（≈）。数据范围：最近 ${rangeDays} 天。</div>
       </footer>`
   }
 

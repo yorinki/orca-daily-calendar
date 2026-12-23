@@ -80,6 +80,8 @@ export type BaseData = {
   rangeDays: number
   today: string
   summaries: Record<string, string>
+  /** Which agents a daily summary covers: `all-agents` when Hermes summarized Orca agents too. */
+  summaryScopes: Record<string, string>
   summaryGeneratedAt: string | null
   sources: CalendarSources
   warnings: string[]

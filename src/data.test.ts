@@ -170,7 +170,8 @@ function createFixtures(root: string) {
       generated_at: '2026-12-22T00:00:00Z',
       days: {
         [dayKey(now)]: { line: '  做了 X  ', source: 'ai' },
-        '2026-12-21': '字符串格式的小结'
+        '2026-12-21': '字符串格式的小结',
+        '2026-12-20': { line: '合并各 Agent 的小结', source: 'ai', scope: 'all-agents' }
       }
     })
   )
@@ -234,8 +235,10 @@ test('merges Hermes and Orca vault sessions with summaries', () => {
 
     assert.equal(data.summaries[dayKey(now)], '做了 X')
     assert.equal(data.summaries['2026-12-21'], '字符串格式的小结')
+    assert.equal(data.summaryScopes['2026-12-20'], 'all-agents')
+    assert.equal(data.summaryScopes[dayKey(now)], undefined)
     assert.equal(data.summaryGeneratedAt, '2026-12-22T00:00:00Z')
-    assert.equal(data.sources.summaries.days, 2)
+    assert.equal(data.sources.summaries.days, 3)
     assert.equal(data.today, dayKey(now))
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 50 })

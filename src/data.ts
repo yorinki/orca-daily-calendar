@@ -552,11 +552,13 @@ function readVaultSessions(
 
 function readSummaries(files: string[]): {
   days: Record<string, string>
+  scopes: Record<string, string>
   generatedAt: string | null
   path: string | null
   count: number
 } {
   const days: Record<string, string> = {}
+  const scopes: Record<string, string> = {}
   let generatedAt: string | null = null
   let usedPath: string | null = null
   let count = 0
@@ -585,6 +587,7 @@ function readSummaries(files: string[]): {
         }
 
         let line = ''
+        let scope = ''
 
         if (typeof value === 'string') {
           line = value
@@ -593,12 +596,20 @@ function readSummaries(files: string[]): {
           if (typeof entry['line'] === 'string') {
             line = entry['line']
           }
+          if (typeof entry['scope'] === 'string') {
+            scope = entry['scope'].trim()
+          }
         }
 
         line = line.replace(/\s+/g, ' ').trim()
 
         if (line) {
           days[key] = line
+          if (scope) {
+            scopes[key] = scope
+          } else {
+            delete scopes[key]
+          }
           count += 1
           usedPath = usedPath ?? file
         }
@@ -613,7 +624,7 @@ function readSummaries(files: string[]): {
     }
   }
 
-  return { days, generatedAt, path: usedPath, count }
+  return { days, scopes, generatedAt, path: usedPath, count }
 }
 
 type DayActivity = { day: string; count: number; firstTs: number; lastTs: number }
@@ -901,6 +912,7 @@ export function collectCalendarData(options: CollectOptions = {}): CollectedData
     today: dayKey(now),
     sessions,
     summaries: summaries.days,
+    summaryScopes: summaries.scopes,
     summaryGeneratedAt: summaries.generatedAt,
     sources: {
       hermes: { available: hermesAvailable, path: hermesPath, sessions: hermesSessions, error: hermesError },
@@ -1043,6 +1055,7 @@ export function toPanelData(collected: CollectedData, ym?: string): CalendarData
     rangeDays: collected.rangeDays,
     today: collected.today,
     summaries: collected.summaries,
+    summaryScopes: collected.summaryScopes,
     summaryGeneratedAt: collected.summaryGeneratedAt,
     sources: collected.sources,
     warnings: collected.warnings,

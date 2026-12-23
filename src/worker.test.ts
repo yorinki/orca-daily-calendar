@@ -43,6 +43,7 @@ function fakeData(days: number, generatedAt: number): CollectedData {
     today: '2026-12-22',
     sessions: [fakeSession({ startedAt: dayTs, endedAt: dayTs, dayTs })],
     summaries: { '2026-12-22': '测试小结' },
+    summaryScopes: { '2026-12-22': 'all-agents' },
     summaryGeneratedAt: null,
     sources: {
       hermes: { available: false, path: null, sessions: 0, error: null },
