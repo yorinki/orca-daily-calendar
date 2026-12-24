@@ -3,9 +3,397 @@
   'use strict'
 
   const RANGE_DAYS = 190
-  const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
   const DAY_MS = 86_400_000
   const PALETTE = ['#5b8def', '#9b6bff', '#14b8a6', '#f59e0b', '#ef6b6b', '#22a6f2', '#ec4899', '#84cc16']
+
+  const LOCALE = (() => {
+    try {
+      if (typeof window !== 'undefined' && window.orca && typeof window.orca.locale === 'string' && window.orca.locale) {
+        return window.orca.locale
+      }
+    } catch {
+      /* ignore */
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.language) {
+        return navigator.language
+      }
+    } catch {
+      /* ignore */
+    }
+    return 'en'
+  })()
+  const LANG = /^zh/i.test(LOCALE) ? 'zh' : 'en'
+
+  const MESSAGES = {
+    zh: {
+      pageTitle: '日历',
+      brand: '每日日历',
+      unknownModel: '未知模型',
+      unknownAgent: '未知',
+      unknownProject: '未知项目',
+      unnamedSession: '未命名会话',
+      unknownError: '未知错误',
+      bridgeUnavailable: 'Orca 插件桥不可用',
+      weekOfMonth: '第 {n} 周',
+      monthDays: '{n} 天',
+      activeDays: '{n} 天活跃',
+      routineExtra: '（另 {n} 个定时/后台）',
+      estimatedExtra: ' · 费用含估算',
+      modeAll: '含缓存',
+      modeBilled: '计费',
+      modeAllTitle: '当前：输入+输出+缓存读写；点击切换为计费口径',
+      modeBilledTitle: '当前：输入+输出（计费）；点击切换为含缓存口径',
+      prevMonth: '上个月',
+      nextMonth: '下个月',
+      backToMonth: '回到本月',
+      today: '今天',
+      refreshTitle: '重新读取本机会话数据',
+      refresh: '刷新',
+      refreshing: '刷新中…',
+      kpiWorkSessions: '工作会话',
+      kpiTokens: 'Token（{mode}）',
+      kpiTokensSub: '↑{input} ↓{output} · 缓存 {cache}',
+      kpiCost: '费用{est}',
+      costEstSuffix: '（含估算）',
+      kpiCostSub: '日均 {value}',
+      kpiCostHintUnknown: '{n} 个会话无费用明细',
+      kpiCostHintEstimated: '含按官方价快照估算的部分',
+      kpiActiveDays: '活跃天数',
+      kpiActiveDaysSub: '共 {days} 天 · 上一月 {prev} 天',
+      kpiBusiest: '最忙一天',
+      kpiNoRecords: '还没有记录',
+      calendarTitle: '月历',
+      calendarHint: '点击任意一天看详情',
+      legendLess: '少',
+      legendMore: '多',
+      legendMax: '单日最高 {n} token',
+      dayTipTokens: '{tokens} token（{mode}）',
+      dayTipBreakdown: '输入 {input} · 输出 {output} · 缓存 {cache}',
+      monthBarsTitle: '每日 token',
+      monthBarsEmpty: '这个月没有数据',
+      monthBarsTip: '{tokens} token（{mode}）· {sessions}',
+      monthBarsTipCost: ' · {cost}',
+      detailTitle: '当天详情',
+      detailLoadError: '加载详情失败：{error}',
+      detailLoading: '正在加载详情…',
+      detailNotFound: '未找到这条会话的详情',
+      fieldSessionId: '会话 ID',
+      fieldType: '类型',
+      typeRoutine: '定时 / 后台',
+      typeWork: '工作会话',
+      fieldModel: '模型',
+      fieldProject: '项目',
+      fieldBranch: '分支',
+      fieldTime: '时间',
+      fieldMessages: '消息数',
+      fieldApiCalls: 'API 调用',
+      fieldToolCalls: '工具调用',
+      fieldTokens: 'Token',
+      fieldInput: '输入',
+      fieldOutput: '输出',
+      fieldCacheRead: '缓存读',
+      fieldCacheWrite: '缓存写',
+      fieldReasoning: '推理',
+      fieldCost: '费用',
+      noDetail: '无明细',
+      costPriceSuffix: '（按官方价估算）',
+      fieldNote: '说明',
+      noteOrcaTotalOnly: '该会话来自 Orca 索引，只有总 token',
+      fieldResume: '恢复命令',
+      copy: '复制',
+      copied: '已复制',
+      copyFailed: '复制失败',
+      routineChip: '后台',
+      storyDigestTitle: '当天工作',
+      storyDigestNote: '合并各 Agent 会话 · {n} 条',
+      storySummaryTitle: 'AI 小结',
+      storySummaryAll: '合并 Orca 各 Agent 会话生成',
+      storySummaryHermes: '按 Hermes 会话生成',
+      digestMore: '另有 {n} 个项目',
+      pillInput: '输入',
+      pillOutput: '输出',
+      pillCache: '缓存',
+      pillCost: '费用',
+      pillCostEst: '费用（估算）',
+      pillInputTitle: '输入 token',
+      pillOutputTitle: '输出 token',
+      pillCacheTitle: '缓存读写 token',
+      pillCostTitle: '费用',
+      breakdownMore: '另 {n} 条无明细',
+      breakdownOnly: '{n} 条无明细',
+      costNoteMore: '另 {n} 条无费用',
+      costNoteOnly: '无费用明细',
+      dayEmpty: '这一天没有会话记录',
+      activeHoursTitle: '活跃时段',
+      activeHoursHint: '近 {n} 天',
+      activeHoursEmpty: '还没有会话',
+      heatCellTip: '周{day} {hour}:00 · {n} 个会话',
+      modelBreakdownTitle: '模型构成',
+      modelBreakdownEmpty: '本月还没有模型用量',
+      modelDonutCenter: '本月 token',
+      otherLabel: '其他',
+      agentBreakdownTitle: 'Agent 构成',
+      agentEmpty: '本月没有会话',
+      projectTopTitle: '项目 Top',
+      projectEmpty: '本月没有项目记录',
+      barRowTip: '{label} · {n} 个会话 · {tokens} token',
+      halfYearTitle: '半年视图',
+      halfYearHint: '点格子跳到那天',
+      halfYearTipTokens: '{tokens} token（{mode}）',
+      footerSourceVault: 'Orca 会话索引',
+      footerSourceHermes: 'Hermes 状态库',
+      footerSourceSummaries: '每日小结',
+      footerReadFailed: '读取失败',
+      footerNotFound: '未找到',
+      footerNone: '无',
+      footerUpdated: '更新于 {time}',
+      footerSummaryGenerated: '（小结生成于 {time}）',
+      footerMethods: '口径：长会话按 Orca 消息索引的每条消息时间拆分到实际活跃的每一天（Token / 费用按消息数比例分摊），其余按会话开始时间（本地时区）归入当天。Token「含缓存」= 输入 + 输出 + 缓存读写，「计费」= 输入 + 输出；没有逐项明细的 Orca 会话在两种口径下都按总 token 计。',
+      footerSummaries: '每日摘要：Hermes 定时任务读取 Hermes 与 Orca 其它 Agent 的会话后生成 AI 小结（标注 all-agents），此时直接显示该小结；旧条目或不含其它 Agent 的小结只在 Hermes 会话为主的日期显示，其余日期按各 Agent 工作会话标题自动汇总。定时 / 后台会话（Hermes cron、Look around、Tidy-up）计入 Token 与费用，但不计入工作会话数和每日摘要。费用优先用真实或后端计价，缺失时按内置官方价快照估算（≈）。数据范围：最近 {days} 天。',
+      refreshFailed: '刷新失败：{error}（显示上次数据）',
+      emptyTitle: '还没有会话记录',
+      emptyDesc: '近 {n} 天没有找到 Orca 会话索引或 Hermes 会话记录。',
+      emptyHint: '开始一个会话，或者确认本机存在 Orca 的 ai-vault / Hermes 的 state.db 后再刷新。',
+      loading: '正在读取会话数据…',
+      errorTitle: '读取日历数据失败',
+      retry: '重试',
+      monthLoadError: '加载 {ym} 月数据失败：{error}',
+      storySeparator: '；',
+      monthLabel: '{month} 月',
+      monthShortLabel: '{month}月',
+      projectUnknownFallback: '未知项目'
+    },
+    en: {
+      pageTitle: 'Calendar',
+      brand: 'Daily Calendar',
+      unknownModel: 'Unknown model',
+      unknownAgent: 'Unknown',
+      unknownProject: 'Unknown project',
+      unnamedSession: 'Untitled session',
+      unknownError: 'Unknown error',
+      bridgeUnavailable: 'Orca plugin bridge unavailable',
+      weekOfMonth: 'Week {n}',
+      monthDays: '{n} days',
+      activeDays: '{n} active days',
+      routineExtra: ' (+{n} routine/background)',
+      estimatedExtra: ' · cost includes estimates',
+      modeAll: 'Incl. cache',
+      modeBilled: 'Billed',
+      modeAllTitle: 'Current: input + output + cache read/write; click to switch to billed tokens',
+      modeBilledTitle: 'Current: input + output (billed); click to switch to all tokens',
+      prevMonth: 'Previous month',
+      nextMonth: 'Next month',
+      backToMonth: 'Back to current month',
+      today: 'Today',
+      refreshTitle: 'Reload local session data',
+      refresh: 'Refresh',
+      refreshing: 'Refreshing…',
+      kpiWorkSessions: 'Work sessions',
+      kpiTokens: 'Tokens ({mode})',
+      kpiTokensSub: '↑{input} ↓{output} · cache {cache}',
+      kpiCost: 'Cost{est}',
+      costEstSuffix: ' (est.)',
+      kpiCostSub: 'avg {value}/day',
+      kpiCostHintUnknown: '{n} sessions without cost data',
+      kpiCostHintEstimated: 'Includes values estimated from the built-in price snapshot',
+      kpiActiveDays: 'Active days',
+      kpiActiveDaysSub: 'of {days} days · {prev} last month',
+      kpiBusiest: 'Busiest day',
+      kpiNoRecords: 'No records yet',
+      calendarTitle: 'Calendar',
+      calendarHint: 'Click any day for details',
+      legendLess: 'Low',
+      legendMore: 'High',
+      legendMax: 'Max day {n} tokens',
+      dayTipTokens: '{tokens} tokens ({mode})',
+      dayTipBreakdown: 'Input {input} · output {output} · cache {cache}',
+      monthBarsTitle: 'Daily tokens',
+      monthBarsEmpty: 'No data this month',
+      monthBarsTip: '{tokens} tokens ({mode}) · {sessions}',
+      monthBarsTipCost: ' · {cost}',
+      detailTitle: 'Day details',
+      detailLoadError: 'Failed to load details: {error}',
+      detailLoading: 'Loading details…',
+      detailNotFound: 'No details found for this session',
+      fieldSessionId: 'Session ID',
+      fieldType: 'Type',
+      typeRoutine: 'Routine / background',
+      typeWork: 'Work session',
+      fieldModel: 'Model',
+      fieldProject: 'Project',
+      fieldBranch: 'Branch',
+      fieldTime: 'Time',
+      fieldMessages: 'Messages',
+      fieldApiCalls: 'API calls',
+      fieldToolCalls: 'Tool calls',
+      fieldTokens: 'Tokens',
+      fieldInput: 'Input',
+      fieldOutput: 'Output',
+      fieldCacheRead: 'Cache read',
+      fieldCacheWrite: 'Cache write',
+      fieldReasoning: 'Reasoning',
+      fieldCost: 'Cost',
+      noDetail: 'No data',
+      costPriceSuffix: ' (est. from price snapshot)',
+      fieldNote: 'Note',
+      noteOrcaTotalOnly: 'From the Orca index; total tokens only',
+      fieldResume: 'Resume command',
+      copy: 'Copy',
+      copied: 'Copied',
+      copyFailed: 'Copy failed',
+      routineChip: 'Routine',
+      storyDigestTitle: "Day's work",
+      storyDigestNote: 'All agents combined · {n}',
+      storySummaryTitle: 'AI summary',
+      storySummaryAll: "Generated from all Orca agents' sessions",
+      storySummaryHermes: 'Generated from Hermes sessions',
+      digestMore: '+{n} more projects',
+      pillInput: 'Input',
+      pillOutput: 'Output',
+      pillCache: 'Cache',
+      pillCost: 'Cost',
+      pillCostEst: 'Cost (est.)',
+      pillInputTitle: 'Input tokens',
+      pillOutputTitle: 'Output tokens',
+      pillCacheTitle: 'Cache read/write tokens',
+      pillCostTitle: 'Cost',
+      breakdownMore: '+{n} without breakdown',
+      breakdownOnly: '{n} without breakdown',
+      costNoteMore: '+{n} without cost data',
+      costNoteOnly: 'No cost data',
+      dayEmpty: 'No sessions on this day',
+      activeHoursTitle: 'Active hours',
+      activeHoursHint: 'Last {n} days',
+      activeHoursEmpty: 'No sessions yet',
+      heatCellTip: '{day} {hour}:00 · {n} sessions',
+      modelBreakdownTitle: 'Models',
+      modelBreakdownEmpty: 'No model usage this month',
+      modelDonutCenter: 'This month',
+      otherLabel: 'Other',
+      agentBreakdownTitle: 'Agents',
+      agentEmpty: 'No sessions this month',
+      projectTopTitle: 'Top projects',
+      projectEmpty: 'No projects this month',
+      barRowTip: '{label} · {n} sessions · {tokens} tokens',
+      halfYearTitle: '6-month view',
+      halfYearHint: 'Click a cell to jump to that day',
+      halfYearTipTokens: '{tokens} tokens ({mode})',
+      footerSourceVault: 'Orca session index',
+      footerSourceHermes: 'Hermes state DB',
+      footerSourceSummaries: 'Daily summaries',
+      footerReadFailed: 'read failed',
+      footerNotFound: 'not found',
+      footerNone: 'none',
+      footerUpdated: 'Updated {time}',
+      footerSummaryGenerated: ' (summaries generated {time})',
+      footerMethods: 'Method: long sessions are split across the days they were active using message timestamps from Orca\'s session index (tokens and cost are prorated by message count); other sessions go to the day they started (local time). "All tokens" = input + output + cache read/write; "Billed" = input + output. Orca sessions without a breakdown use total tokens for both modes.',
+      footerSummaries: 'Daily summaries: Hermes cron reads both Hermes and other Orca agents\' sessions and writes AI summaries (marked all-agents), which are shown directly; older Hermes-only summaries appear only on Hermes-only days, and other days fall back to a digest of work-session titles. Routine/background sessions (Hermes cron, Look around, Tidy-up) count toward tokens and cost but not work sessions or summaries. Costs prefer actual/backend values and otherwise use a built-in price snapshot (≈). Range: last {days} days.',
+      refreshFailed: 'Refresh failed: {error} (showing previous data)',
+      emptyTitle: 'No sessions yet',
+      emptyDesc: 'No Orca session index or Hermes sessions were found in the last {n} days.',
+      emptyHint: 'Start a session, or make sure Orca\'s ai-vault and Hermes\'s state.db exist on this machine, then refresh.',
+      loading: 'Loading session data…',
+      errorTitle: 'Failed to load calendar data',
+      retry: 'Retry',
+      monthLoadError: 'Failed to load data for {ym}: {error}',
+      storySeparator: '; ',
+      monthLabel: '{month}',
+      monthShortLabel: '{month}',
+      projectUnknownFallback: 'Unknown project'
+    }
+  }
+
+  function t(key, vars) {
+    const table = MESSAGES[LANG] || MESSAGES.en
+    let value = table[key]
+    if (value === undefined) {
+      value = MESSAGES.en[key] !== undefined ? MESSAGES.en[key] : key
+    }
+    if (vars) {
+      value = value.replace(/\{(\w+)\}/g, (_, name) => (vars[name] === undefined || vars[name] === null ? '' : String(vars[name])))
+    }
+    return value
+  }
+
+  function pluralEn(one, many, n) {
+    return LANG === 'zh' ? many : n === 1 ? one : many
+  }
+
+  function workSessionsText(n) {
+    return LANG === 'zh' ? `${n} 个工作会话` : `${n} ${pluralEn('work session', 'work sessions', n)}`
+  }
+
+  function sessionsText(n) {
+    return LANG === 'zh' ? `${n} 个会话` : `${n} ${pluralEn('session', 'sessions', n)}`
+  }
+
+  function routineText(n) {
+    return LANG === 'zh' ? `${n} 个定时/后台` : `${n} routine/background`
+  }
+
+  function apiCallsText(n) {
+    return LANG === 'zh' ? `${n} 次 API 调用` : `${n} ${pluralEn('API call', 'API calls', n)}`
+  }
+
+  function apiShortText(n) {
+    return LANG === 'zh' ? `${n} 次 API` : `${n} ${pluralEn('API call', 'API calls', n)}`
+  }
+
+  function toolsText(n) {
+    return LANG === 'zh' ? `${n} 次工具` : `${n} ${pluralEn('tool', 'tools', n)}`
+  }
+
+  function toolsShortText(n) {
+    return LANG === 'zh' ? `${n} 工具` : `${n} ${pluralEn('tool', 'tools', n)}`
+  }
+
+  function minutesText(n) {
+    return LANG === 'zh' ? `${n} 分钟` : `${n} min`
+  }
+
+  function daysText(n) {
+    return LANG === 'zh' ? `${n} 天` : `${n} ${pluralEn('day', 'days', n)}`
+  }
+
+  function rowsText(n) {
+    return LANG === 'zh' ? `${n} 条` : `${n} ${pluralEn('entry', 'entries', n)}`
+  }
+
+  function itemsMoreText(n) {
+    return LANG === 'zh' ? ` 等 ${n} 项` : ` (+${n} more)`
+  }
+
+  function moreSessionsText(n) {
+    return LANG === 'zh' ? `+${n} 个会话` : `+${n} ${pluralEn('session', 'sessions', n)}`
+  }
+
+  const WEEKDAYS = LANG === 'zh' ? ['一', '二', '三', '四', '五', '六', '日'] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  const WEEKDAYS_NARROW = LANG === 'zh' ? WEEKDAYS : ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+  const MONTH_SHORT = new Intl.DateTimeFormat(LANG === 'zh' ? 'zh-CN' : 'en-US', { month: 'short' })
+  const MONTH_LONG = new Intl.DateTimeFormat(LANG === 'zh' ? 'zh-CN' : 'en-US', { year: 'numeric', month: 'long' })
+
+  function monthShortName(monthIndex) {
+    const date = new Date(2020, monthIndex, 1)
+    if (LANG === 'zh') {
+      return t('monthShortLabel', { month: monthIndex + 1 })
+    }
+    return MONTH_SHORT.format(date)
+  }
+
+  function monthLongName(monthIndex) {
+    if (LANG === 'zh') {
+      return t('monthLabel', { month: monthIndex + 1 })
+    }
+    return MONTH_SHORT.format(new Date(2020, monthIndex, 1))
+  }
+
+  function monthTitle(year, monthIndex) {
+    if (LANG === 'zh') {
+      return `${year} 年 ${monthIndex + 1} 月`
+    }
+    return MONTH_LONG.format(new Date(year, monthIndex, 1))
+  }
   const AGENT_LABELS = {
     hermes: 'Hermes',
     claude: 'Claude',
@@ -147,9 +535,9 @@
   function modelFamily(model) {
     const raw = String(model || '').trim()
     if (!raw) {
-      return '未知模型'
+      return t('unknownModel')
     }
-    return raw.replace(/^[^/]+\//, '').replace(/\[[^\]]*\]$/, '') || '未知模型'
+    return raw.replace(/^[^/]+\//, '').replace(/\[[^\]]*\]$/, '') || t('unknownModel')
   }
 
   function sessionColorKey(session) {
@@ -162,7 +550,23 @@
   }
 
   function agentLabel(agent) {
-    return AGENT_LABELS[agent] || agent || '未知'
+    return AGENT_LABELS[agent] || agent || t('unknownAgent')
+  }
+
+  function projectText(project) {
+    const value = String(project || '').trim()
+    if (!value || value === '未知项目' || value === '未知') {
+      return t('unknownProject')
+    }
+    return value
+  }
+
+  function sessionTitleText(title, fallback) {
+    const value = String(title || '').trim()
+    if (!value || value === '未命名会话') {
+      return fallback || t('unnamedSession')
+    }
+    return value
   }
 
   function mondayIndex(date) {
@@ -170,7 +574,13 @@
   }
 
   function weekdayLabel(date) {
-    return `周${WEEKDAYS[mondayIndex(date)]}`
+    const day = WEEKDAYS[mondayIndex(date)]
+    return LANG === 'zh' ? `周${day}` : day
+  }
+
+  function weekdayName(weekdayIndex) {
+    const day = WEEKDAYS[weekdayIndex]
+    return LANG === 'zh' ? `周${day}` : day
   }
 
   function clamp01(value) {
@@ -187,7 +597,7 @@
 
   function formatError(error) {
     if (!error) {
-      return '未知错误'
+      return t('unknownError')
     }
     const code = error.code ? `${error.code}: ` : ''
     return `${code}${error.message || String(error)}`
@@ -507,7 +917,7 @@
   /* ───────────── header & KPIs ───────────── */
 
   function modeLabel() {
-    return state.includeCache ? '含缓存' : '计费'
+    return state.includeCache ? t('modeAll') : t('modeBilled')
   }
 
   function workSessionCount(stats) {
@@ -518,8 +928,8 @@
     const stats = view.monthStats
     const weekHint =
       view.offset === 0
-        ? `第 ${Math.ceil((view.now.getDate() + view.firstPad) / 7)} 周`
-        : `${view.daysInMonth} 天`
+        ? t('weekOfMonth', { n: Math.ceil((view.now.getDate() + view.firstPad) / 7) })
+        : t('monthDays', { n: view.daysInMonth })
     const monthTokens = stats.tokens
     const workCount = workSessionCount(stats)
     const routineCount = stats.routineSessions
@@ -528,28 +938,28 @@
       <header class="hd-head">
         <div class="hd-heading">
           <div class="hd-title">
-            <h1>${view.year} 年 ${view.month + 1} 月</h1>
-            <span class="hd-badge">每日日历</span>
+            <h1>${monthTitle(view.year, view.month)}</h1>
+            <span class="hd-badge">${t('brand')}</span>
             <span class="hd-week">${weekHint}</span>
           </div>
           <div class="hd-sub">
-            <b>${view.activeDays} 天活跃</b> · ${workCount} 个工作会话${
-              routineCount > 0 ? `（另 ${routineCount} 个定时/后台）` : ''
-            } · ${fmtTok(monthTokens)} token（${modeLabel()}）${stats.estimated ? ' · 费用含估算' : ''}
+            <b>${t('activeDays', { n: view.activeDays })}</b> · ${workSessionsText(workCount)}${
+              routineCount > 0 ? t('routineExtra', { n: routineCount }) : ''
+            } · ${fmtTok(monthTokens)} ${t('kpiTokens', { mode: modeLabel() })}${stats.estimated ? t('estimatedExtra') : ''}
           </div>
         </div>
         <div class="hd-actions">
           <button type="button" class="hd-btn${state.includeCache ? ' is-on' : ''}" data-action="toggle-mode"
-            title="${state.includeCache ? '当前：输入+输出+缓存读写；点击切换为计费口径' : '当前：输入+输出（计费）；点击切换为含缓存口径'}">
-            ${state.includeCache ? '含缓存' : '计费'}
+            title="${state.includeCache ? t('modeAllTitle') : t('modeBilledTitle')}">
+            ${modeLabel()}
           </button>
           <div class="hd-nav">
-            <button type="button" class="hd-btn hd-icon-btn" data-action="prev-month" title="上个月" aria-label="上个月">‹</button>
-            <button type="button" class="hd-btn${view.offset === 0 ? ' is-on' : ''}" data-action="today" title="回到本月">今天</button>
-            <button type="button" class="hd-btn hd-icon-btn" data-action="next-month" title="下个月" aria-label="下个月">›</button>
+            <button type="button" class="hd-btn hd-icon-btn" data-action="prev-month" title="${t('prevMonth')}" aria-label="${t('prevMonth')}">‹</button>
+            <button type="button" class="hd-btn${view.offset === 0 ? ' is-on' : ''}" data-action="today" title="${t('backToMonth')}">${t('today')}</button>
+            <button type="button" class="hd-btn hd-icon-btn" data-action="next-month" title="${t('nextMonth')}" aria-label="${t('nextMonth')}">›</button>
           </div>
           <button type="button" class="hd-btn${state.refreshing ? ' is-busy' : ''}" data-action="refresh"
-            title="重新读取本机会话数据" aria-label="刷新">${state.refreshing ? '刷新中…' : '刷新'}</button>
+            title="${t('refreshTitle')}" aria-label="${t('refresh')}">${state.refreshing ? t('refreshing') : t('refresh')}</button>
         </div>
       </header>`
   }
@@ -575,44 +985,48 @@
     const costText = stats.hasCost ? `${stats.estimated ? '≈' : ''}${money(stats.cost)}` : '—'
     const costSub =
       stats.hasCost && stats.sessions > 0
-        ? `日均 ${money(stats.cost / Math.max(1, view.activeDays))}`
+        ? t('kpiCostSub', { value: money(stats.cost / Math.max(1, view.activeDays)) })
         : '—'
     const costHint =
       stats.hasCost && stats.unknownCostSessions > 0
-        ? `${stats.unknownCostSessions} 个会话无费用明细`
+        ? t('kpiCostHintUnknown', { n: stats.unknownCostSessions })
         : stats.estimated
-          ? '含按官方价快照估算的部分'
+          ? t('kpiCostHintEstimated')
           : ''
 
     return `
       <div class="hd-kpis">
         ${kpiHtml({
           deltaValue: delta(workCount, prevWorkCount),
-          label: '工作会话',
-          sub: `${routineCount > 0 ? `${routineCount} 个定时/后台 · ` : ''}${stats.apiCalls} 次 API 调用`,
+          label: t('kpiWorkSessions'),
+          sub: `${routineCount > 0 ? `${routineText(routineCount)} · ` : ''}${apiCallsText(stats.apiCalls)}`,
           value: workCount
         })}
         ${kpiHtml({
           deltaValue: delta(tokens, prevTokens),
-          label: `Token（${modeLabel()}）`,
-          sub: `↑${fmtTok(stats.input)} ↓${fmtTok(stats.output)} · 缓存 ${fmtTok(stats.cacheRead + stats.cacheWrite)}`,
+          label: t('kpiTokens', { mode: modeLabel() }),
+          sub: t('kpiTokensSub', {
+            input: fmtTok(stats.input),
+            output: fmtTok(stats.output),
+            cache: fmtTok(stats.cacheRead + stats.cacheWrite)
+          }),
           value: fmtTok(tokens)
         })}
         ${kpiHtml({
           deltaValue: delta(stats.cost, prev.cost),
           hint: costHint,
-          label: `费用${stats.estimated ? '（含估算）' : ''}`,
+          label: t('kpiCost', { est: stats.estimated ? t('costEstSuffix') : '' }),
           sub: costSub,
           value: costText
         })}
         ${kpiHtml({
-          label: '活跃天数',
-          sub: `共 ${view.daysInMonth} 天 · 上一月 ${view.prevActiveDays} 天`,
+          label: t('kpiActiveDays'),
+          sub: t('kpiActiveDaysSub', { days: view.daysInMonth, prev: view.prevActiveDays }),
           value: view.activeDays
         })}
         ${kpiHtml({
-          label: '最忙一天',
-          sub: view.busiest.tokens > 0 ? `${fmtTok(view.busiest.tokens)} token` : '还没有记录',
+          label: t('kpiBusiest'),
+          sub: view.busiest.tokens > 0 ? `${fmtTok(view.busiest.tokens)} token` : t('kpiNoRecords'),
           value: view.busiest.key ? view.busiest.key.slice(5) : '—'
         })}
       </div>`
@@ -635,14 +1049,22 @@
 
   function dayStory(sessions) {
     const ordered = sessions.slice().sort((a, b) => sessionWeight(b) - sessionWeight(a))
-    const titles = [...new Set(ordered.map(session => String(session.title || '').trim()).filter(Boolean))]
+    const titles = [
+      ...new Set(
+        ordered
+          .map(session => sessionTitleText(session.title, ''))
+          .filter(Boolean)
+      )
+    ]
     if (!titles.length) {
       return ''
     }
+    const longLimit = LANG === 'zh' ? 19 : 36
+    const shortLimit = LANG === 'zh' ? 10 : 18
     if (titles.length === 1) {
-      return clipText(titles[0], 19)
+      return clipText(titles[0], longLimit)
     }
-    return `${clipText(titles[0], 10)}；${clipText(titles[1], 10)}`
+    return `${clipText(titles[0], shortLimit)}${t('storySeparator')}${clipText(titles[1], shortLimit)}`
   }
 
   function hasOtherAgentWork(sessions) {
@@ -693,12 +1115,12 @@
       group.tokens += weight
       group.sessions += 1
       group.agents.add(agentLabel(session.agent))
-      const title = String(session.title || '').trim()
-      if (title) {
-        let entry = group.entries.get(title)
+      const displayTitle = sessionTitleText(session.title, '')
+      if (displayTitle) {
+        let entry = group.entries.get(displayTitle)
         if (!entry) {
-          entry = { title, tokens: 0, agents: new Set() }
-          group.entries.set(title, entry)
+          entry = { title: displayTitle, tokens: 0, agents: new Set() }
+          group.entries.set(displayTitle, entry)
         }
         entry.tokens += weight
         entry.agents.add(agentLabel(session.agent))
@@ -706,27 +1128,29 @@
     }
 
     const orderedGroups = [...groups.values()].sort((a, b) => b.tokens - a.tokens || b.sessions - a.sessions)
+    const titleLimit = LANG === 'zh' ? 44 : 70
     const rows = orderedGroups
       .slice(0, 4)
       .map(group => {
         const entries = [...group.entries.values()].sort((a, b) => b.tokens - a.tokens)
-        const shown = entries.slice(0, 3).map(entry => esc(clipText(entry.title, 44)))
-        let titles = shown.join('、')
+        const shown = entries.slice(0, 3).map(entry => esc(clipText(entry.title, titleLimit)))
+        let titles = shown.join(LANG === 'zh' ? '、' : ', ')
         if (entries.length > shown.length) {
-          titles += ` 等 ${entries.length} 项`
+          titles += itemsMoreText(entries.length)
         }
         if (!titles) {
-          titles = `${group.sessions} 个会话`
+          titles = sessionsText(group.sessions)
         }
+        const projectName = projectText(group.project)
         return `<div class="hd-digest-row">
-          <div class="hd-digest-head"><b>${esc(group.project)}</b><span>${esc([...group.agents].join(' / '))}</span></div>
+          <div class="hd-digest-head"><b>${esc(projectName)}</b><span>${esc([...group.agents].join(' / '))}</span></div>
           <div class="hd-digest-titles">${titles}</div>
         </div>`
       })
       .join('')
     const more =
       orderedGroups.length > 4
-        ? `<div class="hd-digest-more">另有 ${orderedGroups.length - 4} 个项目</div>`
+        ? `<div class="hd-digest-more">${t('digestMore', { n: orderedGroups.length - 4 })}</div>`
         : ''
 
     return `<div class="hd-digest">${rows}${more}</div>`
@@ -755,9 +1179,13 @@
     const cost = cell.cost
     const tip =
       tokens > 0
-        ? `${cell.key}\n${fmtTok(tokens)} token（${modeLabel()}）\n输入 ${fmtTok(stats.input)} · 输出 ${fmtTok(stats.output)} · 缓存 ${fmtTok(stats.cacheRead + stats.cacheWrite)}\n${workCount} 个工作会话${
-            stats.routineSessions ? ` · ${stats.routineSessions} 个定时/后台` : ''
-          }${stats.apiCalls ? ` · ${stats.apiCalls} 次 API` : ''}${stats.toolCalls ? ` · ${stats.toolCalls} 次工具` : ''}${cost ? `\n${cost.estimated ? '≈' : ''}${money(cost.value)}` : ''}`
+        ? `${cell.key}\n${t('dayTipTokens', { tokens: fmtTok(tokens), mode: modeLabel() })}\n${t('dayTipBreakdown', {
+            input: fmtTok(stats.input),
+            output: fmtTok(stats.output),
+            cache: fmtTok(stats.cacheRead + stats.cacheWrite)
+          })}\n${workSessionsText(workCount)}${
+            stats.routineSessions ? ` · ${routineText(stats.routineSessions)}` : ''
+          }${stats.apiCalls ? ` · ${apiShortText(stats.apiCalls)}` : ''}${stats.toolCalls ? ` · ${toolsText(stats.toolCalls)}` : ''}${cost ? `\n${cost.estimated ? '≈' : ''}${money(cost.value)}` : ''}`
         : cell.key
     const tint =
       ratio > 0
@@ -775,10 +1203,10 @@
           story
             ? `<span class="hd-daytitle${aiStory ? ' is-summary' : ''}">${esc(story)}</span>`
             : workCount > 0 || stats.sessions > 0
-              ? `<span class="hd-daytitle is-faint">${workCount > 0 ? `${workCount} 个工作会话` : `${stats.sessions} 个会话`}</span>`
+              ? `<span class="hd-daytitle is-faint">${workCount > 0 ? workSessionsText(workCount) : sessionsText(stats.sessions)}</span>`
               : ''
         }
-        ${visibleCount > 1 ? `<span class="hd-daymore">+${visibleCount - 1} 个会话</span>` : ''}
+        ${visibleCount > 1 ? `<span class="hd-daymore">${moreSessionsText(visibleCount - 1)}</span>` : ''}
         <div class="hd-dayfoot">
           <span class="hd-dots">${models
             .map(model => `<i class="hd-dot" style="background:${colorFor(model)}" title="${esc(model)}"></i>`)
@@ -798,15 +1226,16 @@
         return `<i style="background:${background}"></i>`
       })
       .join('')
-    return `<div class="hd-legend"><span>少</span>${swatches}<span>多</span><span class="hd-legend-spacer">单日最高 ${fmtTok(maxTokens)} token</span></div>`
+    return `<div class="hd-legend"><span>${t('legendLess')}</span>${swatches}<span>${t('legendMore')}</span><span class="hd-legend-spacer">${t('legendMax', { n: fmtTok(maxTokens) })}</span></div>`
   }
 
   function calendarCardHtml(view) {
+    const workCount = workSessionCount(view.monthStats)
     return `
       <section class="hd-card">
         <header class="hd-card-head">
-          <div class="hd-card-title"><i></i>月历<span class="hd-card-hint">点击任意一天看详情</span></div>
-          <span class="hd-card-hint">${workSessionCount(view.monthStats) ? `${workSessionCount(view.monthStats)} 个工作会话` : ''}</span>
+          <div class="hd-card-title"><i></i>${t('calendarTitle')}<span class="hd-card-hint">${t('calendarHint')}</span></div>
+          <span class="hd-card-hint">${workCount ? workSessionsText(workCount) : ''}</span>
         </header>
         <div class="hd-week">${WEEKDAYS.map((label, index) => `<span class="${index > 4 ? 'we' : ''}">${label}</span>`).join('')}</div>
         <div class="hd-grid">${view.cells.map(cell => dayCellHtml(cell, view)).join('')}</div>
@@ -832,7 +1261,7 @@
         const left = (from * 100).toFixed(2)
         const width = Math.min(100 - from * 100, Math.max(0.8, (to - from) * 100)).toFixed(2)
         const color = colorFor(sessionColorKey(session))
-        return `<span title="${esc(`${hhmm(session.startedAt)}–${hhmm(endTs)} · ${session.title || ''}`)}"
+        return `<span title="${esc(`${hhmm(session.startedAt)}–${hhmm(endTs)} · ${sessionTitleText(session.title, '')}`)}"
           style="left:${left}%;width:${width}%;background:linear-gradient(180deg, ${color}, color-mix(in oklab, ${color} 55%, transparent));opacity:${(0.55 + (index % 4) * 0.13).toFixed(2)}"></span>`
       })
       .join('')
@@ -854,47 +1283,47 @@
   function sessionDetailHtml(session) {
     const key = session.key
     if (state.detailErrors.has(key)) {
-      return `<div class="hd-session-detail"><div class="hd-empty">加载详情失败：${esc(state.detailErrors.get(key))}</div></div>`
+      return `<div class="hd-session-detail"><div class="hd-empty">${esc(t('detailLoadError', { error: state.detailErrors.get(key) }))}</div></div>`
     }
     if (state.detailLoading.has(key) || !state.details.has(key)) {
-      return `<div class="hd-session-detail"><div class="hd-empty">正在加载详情…</div></div>`
+      return `<div class="hd-session-detail"><div class="hd-empty">${esc(t('detailLoading'))}</div></div>`
     }
     const detail = state.details.get(key)
     if (!detail) {
-      return `<div class="hd-session-detail"><div class="hd-empty">未找到这条会话的详情</div></div>`
+      return `<div class="hd-session-detail"><div class="hd-empty">${esc(t('detailNotFound'))}</div></div>`
     }
 
     const isHermes = detail.hasBreakdown
-    const tokensText = `${fmtTok(tokensOf(detail))} token（${modeLabel()}）`
+    const tokensText = `${fmtTok(tokensOf(detail))} ${t('fieldTokens')} (${modeLabel()})`
     const fields = [
-      detailItem('会话 ID', detail.id),
+      detailItem(t('fieldSessionId'), detail.id),
       detailItem('Agent', agentLabel(detail.agent)),
-      detailItem('类型', detail.routine ? '定时 / 后台' : '工作会话'),
-      detailItem('模型', detail.model || '未知'),
-      detailItem('项目', detail.cwd || detail.project || '—'),
-      detailItem('分支', detail.branch || '—'),
-      detailItem('时间', `${hhmm(detail.startedAt)} – ${hhmm(detail.endedAt || detail.startedAt)}`),
-      detailItem('消息数', detail.messageCount !== null && detail.messageCount !== undefined ? String(detail.messageCount) : ''),
-      detailItem('API 调用', detail.apiCalls !== null && detail.apiCalls !== undefined ? String(detail.apiCalls) : ''),
-      detailItem('工具调用', detail.toolCalls !== null && detail.toolCalls !== undefined ? String(detail.toolCalls) : ''),
-      detailItem('Token', tokensText),
-      isHermes ? detailItem('输入', fmtTok(detail.inputTokens)) : '',
-      isHermes ? detailItem('输出', fmtTok(detail.outputTokens)) : '',
-      isHermes ? detailItem('缓存读', fmtTok(detail.cacheReadTokens)) : '',
-      isHermes ? detailItem('缓存写', fmtTok(detail.cacheWriteTokens)) : '',
-      detail.reasoningTokens ? detailItem('推理', fmtTok(detail.reasoningTokens)) : '',
+      detailItem(t('fieldType'), detail.routine ? t('typeRoutine') : t('typeWork')),
+      detailItem(t('fieldModel'), detail.model || t('unknownModel')),
+      detailItem(t('fieldProject'), detail.cwd || projectText(detail.project) || '—'),
+      detailItem(t('fieldBranch'), detail.branch || '—'),
+      detailItem(t('fieldTime'), `${hhmm(detail.startedAt)} – ${hhmm(detail.endedAt || detail.startedAt)}`),
+      detailItem(t('fieldMessages'), detail.messageCount !== null && detail.messageCount !== undefined ? String(detail.messageCount) : ''),
+      detailItem(t('fieldApiCalls'), detail.apiCalls !== null && detail.apiCalls !== undefined ? String(detail.apiCalls) : ''),
+      detailItem(t('fieldToolCalls'), detail.toolCalls !== null && detail.toolCalls !== undefined ? String(detail.toolCalls) : ''),
+      detailItem(t('fieldTokens'), tokensText),
+      isHermes ? detailItem(t('fieldInput'), fmtTok(detail.inputTokens)) : '',
+      isHermes ? detailItem(t('fieldOutput'), fmtTok(detail.outputTokens)) : '',
+      isHermes ? detailItem(t('fieldCacheRead'), fmtTok(detail.cacheReadTokens)) : '',
+      isHermes ? detailItem(t('fieldCacheWrite'), fmtTok(detail.cacheWriteTokens)) : '',
+      detail.reasoningTokens ? detailItem(t('fieldReasoning'), fmtTok(detail.reasoningTokens)) : '',
       typeof detail.costUsd === 'number'
-        ? detailItem('费用', `${detail.costEstimated ? '≈' : ''}${money(detail.costUsd)}${detail.costSource === 'price' ? '（按官方价估算）' : ''}`)
-        : detailItem('费用', '无明细'),
-      !isHermes && detail.totalTokens ? detailItem('说明', '该会话来自 Orca 索引，只有总 token') : ''
+        ? detailItem(t('fieldCost'), `${detail.costEstimated ? '≈' : ''}${money(detail.costUsd)}${detail.costSource === 'price' ? t('costPriceSuffix') : ''}`)
+        : detailItem(t('fieldCost'), t('noDetail')),
+      !isHermes && detail.totalTokens ? detailItem(t('fieldNote'), t('noteOrcaTotalOnly')) : ''
     ]
       .filter(Boolean)
       .join('')
 
     const resume = detail.resumeCommand
-      ? `<div class="hd-detail-item is-wide"><span>恢复命令</span>
+      ? `<div class="hd-detail-item is-wide"><span>${t('fieldResume')}</span>
           <div class="hd-resume"><code>${esc(detail.resumeCommand)}</code>
-          <button type="button" class="hd-copy-btn" data-action="copy-resume" data-copy="${esc(detail.resumeCommand)}">复制</button></div>
+          <button type="button" class="hd-copy-btn" data-action="copy-resume" data-copy="${esc(detail.resumeCommand)}">${t('copy')}</button></div>
         </div>`
       : ''
 
@@ -907,11 +1336,11 @@
     const chipLabel = session.model || agentLabel(session.agent)
     const isOpen = state.expanded === session.key
     const meta = [
-      session.routine ? '<span class="hd-chip hd-chip-routine">后台</span>' : '',
+      session.routine ? `<span class="hd-chip hd-chip-routine">${t('routineChip')}</span>` : '',
       `<span class="hd-chip"><i style="background:${colorFor(sessionColorKey(session))}"></i>${esc(chipLabel)}</span>`,
       `<span>${fmtTok(tokens)} tok</span>`,
-      session.toolCalls !== null && session.toolCalls !== undefined ? `<span>${session.toolCalls} 工具</span>` : '',
-      `<span>${minutes} 分钟</span>`,
+      session.toolCalls !== null && session.toolCalls !== undefined ? `<span>${toolsShortText(session.toolCalls)}</span>` : '',
+      `<span>${minutesText(minutes)}</span>`,
       typeof session.costUsd === 'number'
         ? `<span>${session.costEstimated ? '≈' : ''}${money(session.costUsd)}</span>`
         : ''
@@ -924,7 +1353,7 @@
         <button type="button" class="hd-session" data-action="toggle-session" data-session="${esc(session.key)}" aria-expanded="${isOpen}">
           <span class="hd-session-time">${hhmm(session.startedAt)}</span>
           <span class="hd-session-body">
-            <span class="hd-session-title">${esc(session.title || sessionIdOf(session))}</span>
+            <span class="hd-session-title">${esc(sessionTitleText(session.title, sessionIdOf(session)))}</span>
             <span class="hd-session-meta">${meta}</span>
           </span>
         </button>
@@ -961,32 +1390,32 @@
     const breakdownNote =
       stats.unknownBreakdownSessions > 0
         ? stats.breakdownSessions > 0
-          ? `另 ${stats.unknownBreakdownSessions} 条无明细`
-          : `${stats.unknownBreakdownSessions} 条无明细`
+          ? t('breakdownMore', { n: stats.unknownBreakdownSessions })
+          : t('breakdownOnly', { n: stats.unknownBreakdownSessions })
         : ''
     const costNote =
       stats.unknownCostSessions > 0 && stats.hasCost
-        ? `另 ${stats.unknownCostSessions} 条无费用`
+        ? t('costNoteMore', { n: stats.unknownCostSessions })
         : stats.unknownCostSessions > 0 && stats.sessions > 0
-          ? '无费用明细'
+          ? t('costNoteOnly')
           : ''
     const workCount = Math.max(0, stats.sessions - stats.routineSessions)
-    const metaParts = [`${workCount} 个工作会话`]
+    const metaParts = [workSessionsText(workCount)]
     if (stats.routineSessions > 0) {
-      metaParts.push(`${stats.routineSessions} 个定时/后台`)
+      metaParts.push(routineText(stats.routineSessions))
     }
     if (stats.apiCalls > 0) {
-      metaParts.push(`${stats.apiCalls} 次 API`)
+      metaParts.push(apiShortText(stats.apiCalls))
     }
     if (stats.toolCalls > 0) {
-      metaParts.push(`${stats.toolCalls} 次工具`)
+      metaParts.push(toolsText(stats.toolCalls))
     }
 
     return `
       <section class="hd-card">
         <header class="hd-card-head">
-          <div class="hd-card-title"><i></i>当天详情</div>
-          <span class="hd-card-hint">${isToday ? '今天' : weekdayLabel(date)}</span>
+          <div class="hd-card-title"><i></i>${t('detailTitle')}</div>
+          <span class="hd-card-hint">${isToday ? t('today') : weekdayLabel(date)}</span>
         </header>
         <div class="hd-hero">
           <div>
@@ -995,13 +1424,13 @@
           </div>
           <div class="hd-hero-tok">
             <b>${fmtTok(stats.tokens)}</b>
-            <span>token（${modeLabel()}）</span>
+            <span>${t('fieldTokens')} (${modeLabel()})</span>
           </div>
         </div>
         ${
           digest
             ? `<div class="hd-story">
-                <div class="hd-story-head"><b>当天工作</b>合并各 Agent 会话 · ${workSessions.length} 条</div>
+                <div class="hd-story-head"><b>${t('storyDigestTitle')}</b>${t('storyDigestNote', { n: workSessions.length })}</div>
                 ${digest}
               </div>`
             : ''
@@ -1009,27 +1438,27 @@
         ${
           showHermesSummary
             ? `<div class="hd-story">
-                <div class="hd-story-head"><b>AI 小结</b>${allAgentSummary ? '合并 Orca 各 Agent 会话生成' : '按 Hermes 会话生成'}</div>
+                <div class="hd-story-head"><b>${t('storySummaryTitle')}</b>${allAgentSummary ? t('storySummaryAll') : t('storySummaryHermes')}</div>
                 <div>${esc(summary)}</div>
               </div>`
             : ''
         }
         <div class="hd-pills">
-          <div class="hd-pill" title="${esc(breakdownNote || '输入 token')}">
-            <span>输入</span>
+          <div class="hd-pill" title="${esc(breakdownNote || t('pillInputTitle'))}">
+            <span>${t('pillInput')}</span>
             <b>${stats.breakdownSessions > 0 ? fmtTok(stats.input) : '—'}</b>
             ${breakdownNote ? `<span class="hd-pill-note">${esc(breakdownNote)}</span>` : ''}
           </div>
-          <div class="hd-pill" title="${esc(breakdownNote || '输出 token')}">
-            <span>输出</span>
+          <div class="hd-pill" title="${esc(breakdownNote || t('pillOutputTitle'))}">
+            <span>${t('pillOutput')}</span>
             <b>${stats.breakdownSessions > 0 ? fmtTok(stats.output) : '—'}</b>
           </div>
-          <div class="hd-pill" title="${esc(breakdownNote || '缓存读写 token')}">
-            <span>缓存</span>
+          <div class="hd-pill" title="${esc(breakdownNote || t('pillCacheTitle'))}">
+            <span>${t('pillCache')}</span>
             <b>${stats.breakdownSessions > 0 ? fmtTok(stats.cacheRead + stats.cacheWrite) : '—'}</b>
           </div>
-          <div class="hd-pill is-accent" title="${esc(costNote || '费用')}">
-            <span>费用${stats.estimated ? '（估算）' : ''}</span>
+          <div class="hd-pill is-accent" title="${esc(costNote || t('pillCostTitle'))}">
+            <span>${stats.estimated ? t('pillCostEst') : t('pillCost')}</span>
             <b>${costText}</b>
             ${costNote ? `<span class="hd-pill-note">${esc(costNote)}</span>` : ''}
           </div>
@@ -1038,7 +1467,7 @@
           ordered.length
             ? `${hourStripHtml(ordered, date.getTime())}
                <div class="hd-sessions">${ordered.map(sessionRowHtml).join('')}</div>`
-            : '<div class="hd-empty">这一天没有会话记录</div>'
+            : `<div class="hd-empty">${t('dayEmpty')}</div>`
         }
       </section>`
   }
@@ -1056,21 +1485,23 @@
             const height = view.maxTokens > 0 ? Math.max(2, (tokens / view.maxTokens) * 100) : 2
             const isToday = day.key === todayKey()
             const label = labelDays.has(day.date.getDate()) ? pad2(day.date.getDate()) : ''
-            const tip = `${day.key}\n${fmtTok(tokens)} token（${modeLabel()}）· ${day.stats.sessions} 个会话${
-              day.cost && day.cost.value ? `\n${day.cost.estimated ? '≈' : ''}${money(day.cost.value)}` : ''
-            }`
+            const tip = `${day.key}\n${t('monthBarsTip', {
+              tokens: fmtTok(tokens),
+              mode: modeLabel(),
+              sessions: sessionsText(day.stats.sessions)
+            })}${day.cost && day.cost.value ? `\n${day.cost.estimated ? '≈' : ''}${money(day.cost.value)}` : ''}`
             return `<div class="hd-bar${isToday ? ' is-today' : ''}" title="${esc(tip)}">
               <i style="height:${Math.min(100, height).toFixed(1)}%;opacity:${tokens > 0 ? 1 : 0.35}"></i>
               <b>${label}</b>
             </div>`
           })
           .join('')
-      : '<div class="hd-empty">这个月没有数据</div>'
+      : `<div class="hd-empty">${t('monthBarsEmpty')}</div>`
 
     return `
       <section class="hd-card">
         <header class="hd-card-head">
-          <div class="hd-card-title"><i></i>每日 token<span class="hd-card-hint">${view.month + 1} 月</span></div>
+          <div class="hd-card-title"><i></i>${t('monthBarsTitle')}<span class="hd-card-hint">${monthLongName(view.month)}</span></div>
         </header>
         <div class="hd-bars">${body}</div>
       </section>`
@@ -1088,14 +1519,14 @@
     const rows = grid
       .map(
         (row, weekday) =>
-          `<div class="hd-heat-row"><em>${WEEKDAYS[weekday]}</em>${row
+          `<div class="hd-heat-row"><em>${WEEKDAYS_NARROW[weekday]}</em>${row
             .map((value, hour) => {
               const count = Number(value) || 0
               const background =
                 count === 0
                   ? 'color-mix(in oklab, var(--cal-border) 45%, transparent)'
                   : `color-mix(in oklab, var(--cal-accent) ${Math.round(14 + (count / max) * 74)}%, transparent)`
-              return `<span class="hd-heat-cell" style="background:${background}" title="${esc(`周${WEEKDAYS[weekday]} ${pad2(hour)}:00 · ${count} 个会话`)}"></span>`
+              return `<span class="hd-heat-cell" style="background:${background}" title="${esc(t('heatCellTip', { day: weekdayName(weekday), hour: pad2(hour), n: count }))}"></span>`
             })
             .join('')}</div>`
       )
@@ -1104,7 +1535,7 @@
     return `
       <section class="hd-card">
         <header class="hd-card-head">
-          <div class="hd-card-title"><i></i>活跃时段<span class="hd-card-hint">近 ${state.data.rangeDays || RANGE_DAYS} 天</span></div>
+          <div class="hd-card-title"><i></i>${t('activeHoursTitle')}<span class="hd-card-hint">${t('activeHoursHint', { n: state.data.rangeDays || RANGE_DAYS })}</span></div>
         </header>
         ${
           hasSessions
@@ -1112,7 +1543,7 @@
                <div class="hd-heat-axis">${['00', '06', '12', '18', '23']
                  .map(label => `<span>${label}:00</span>`)
                  .join('')}</div>`
-            : '<div class="hd-empty">还没有会话</div>'
+            : `<div class="hd-empty">${t('activeHoursEmpty')}</div>`
         }
       </section>`
   }
@@ -1130,15 +1561,15 @@
     const top = rows.slice(0, 5)
     const rest = rows.slice(5).reduce((sum, row) => sum + row.tokens, 0)
     if (rest > 0) {
-      top.push({ model: '其他', tokens: rest, color: 'var(--cal-muted-fg)' })
+      top.push({ model: t('otherLabel'), tokens: rest, color: 'var(--cal-muted-fg)' })
     }
     const total = top.reduce((sum, row) => sum + row.tokens, 0)
 
     if (!total) {
       return `
         <section class="hd-card">
-          <header class="hd-card-head"><div class="hd-card-title"><i></i>模型构成<span class="hd-card-hint">${view.month + 1} 月</span></div></header>
-          <div class="hd-empty">本月还没有模型用量</div>
+          <header class="hd-card-head"><div class="hd-card-title"><i></i>${t('modelBreakdownTitle')}<span class="hd-card-hint">${monthShortName(view.month)}</span></div></header>
+          <div class="hd-empty">${t('modelBreakdownEmpty')}</div>
         </section>`
     }
 
@@ -1161,13 +1592,13 @@
 
     return `
       <section class="hd-card">
-        <header class="hd-card-head"><div class="hd-card-title"><i></i>模型构成<span class="hd-card-hint">${view.month + 1} 月</span></div></header>
+        <header class="hd-card-head"><div class="hd-card-title"><i></i>${t('modelBreakdownTitle')}<span class="hd-card-hint">${monthShortName(view.month)}</span></div></header>
         <div class="hd-donut">
-          <svg width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="模型构成">
+          <svg width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="${esc(t('modelBreakdownTitle'))}">
             <circle cx="54" cy="54" fill="none" r="${radius}" stroke="color-mix(in oklab, var(--cal-border) 55%, transparent)" stroke-width="13"></circle>
             ${arcs}
             <text x="54" y="52" text-anchor="middle" fill="var(--cal-fg)" font-size="13" font-weight="600">${fmtTok(total)}</text>
-            <text x="54" y="64" text-anchor="middle" fill="var(--cal-muted-fg)" font-size="8">本月 token</text>
+            <text x="54" y="64" text-anchor="middle" fill="var(--cal-muted-fg)" font-size="8">${esc(t('modelDonutCenter'))}</text>
           </svg>
           <div class="hd-donut-legend">
             ${top
@@ -1194,7 +1625,7 @@
     const body = rows
       .map(
         (item, index) =>
-          `<div class="hd-row" title="${esc(`${item.label} · ${item.sessions} 个会话 · ${fmtTok(item.tokens)} token`)}">
+          `<div class="hd-row" title="${esc(t('barRowTip', { label: item.label, n: item.sessions, tokens: fmtTok(item.tokens) }))}">
             <span class="hd-row-rank">${pad2(index + 1)}</span>
             <span class="hd-row-name">${esc(item.label)}</span>
             <span class="hd-row-track"><i style="width:${((item.tokens / max) * 100).toFixed(1)}%"></i></span>
@@ -1213,7 +1644,7 @@
     const map = new Map()
     for (const session of sessions) {
       const raw = keyFn(session)
-      const label = raw || '未知'
+      const label = raw || t('unknownAgent')
       const entry = map.get(label) || { label, sessions: 0, tokens: 0 }
       entry.sessions += 1
       entry.tokens += tokensOf(session)
@@ -1259,7 +1690,7 @@
       const month = weekMonths[week]
       const firstOfMonth = month !== prevMonth
       prevMonth = month
-      monthLabels.push(`<span>${firstOfMonth && (monthCounts.get(month) || 0) >= 2 ? `${month}月` : ''}</span>`)
+      monthLabels.push(`<span>${firstOfMonth && (monthCounts.get(month) || 0) >= 2 ? monthShortName(month - 1) : ''}</span>`)
 
       for (let weekday = 0; weekday < 7; weekday += 1) {
         const date = new Date(start)
@@ -1275,14 +1706,14 @@
             : 'color-mix(in oklab, var(--cal-border) 45%, transparent)'
         cells.push(
           `<button type="button" class="hd-year-cell" data-action="select-day" data-day="${key}"${future ? ' disabled' : ''}
-            title="${esc(`${key}${tokens > 0 ? `\n${fmtTok(tokens)} token（${modeLabel()}）` : ''}`)}" style="background:${background}"></button>`
+            title="${esc(`${key}${tokens > 0 ? `\n${t('halfYearTipTokens', { tokens: fmtTok(tokens), mode: modeLabel() })}` : ''}`)}" style="background:${background}"></button>`
         )
       }
     }
 
     return `
       <section class="hd-card">
-        <header class="hd-card-head"><div class="hd-card-title"><i></i>半年视图<span class="hd-card-hint">点格子跳到那天</span></div></header>
+        <header class="hd-card-head"><div class="hd-card-title"><i></i>${t('halfYearTitle')}<span class="hd-card-hint">${t('halfYearHint')}</span></div></header>
         <div class="hd-year-wrap">
           <div class="hd-year-months">${monthLabels.join('')}</div>
           <div class="hd-year">${cells.join('')}</div>
@@ -1295,22 +1726,22 @@
   }
 
   function bottomHtml(view) {
-    const monthHint = `${view.month + 1} 月`
+    const monthHint = monthShortName(view.month)
     return `
       <div class="hd-bottom">
         ${weekHourHeatCardHtml()}
         ${modelDonutCardHtml(view)}
         ${barListCardHtml({
-          title: 'Agent 构成',
+          title: t('agentBreakdownTitle'),
           hint: monthHint,
           items: groupSessions(view.monthSessions, session => agentLabel(session.agent)),
-          emptyText: '本月没有会话'
+          emptyText: t('agentEmpty')
         })}
         ${barListCardHtml({
-          title: '项目 Top',
+          title: t('projectTopTitle'),
           hint: monthHint,
-          items: groupSessions(view.monthSessions, session => session.project || '未知项目'),
-          emptyText: '本月没有项目记录'
+          items: groupSessions(view.monthSessions, session => projectText(session.project)),
+          emptyText: t('projectEmpty')
         })}
         ${halfYearCardHtml(view)}
       </div>`
@@ -1324,25 +1755,25 @@
     const vault = sources.vault || {}
     const hermes = sources.hermes || {}
     const summaries = sources.summaries || {}
-    const vaultText = vault.available
-      ? `<b>Orca 会话索引</b> ${vault.sessions} 条`
-      : `<b>Orca 会话索引</b> ${vault.error ? '读取失败' : '未找到'}`
-    const hermesText = hermes.available
-      ? `<b>Hermes 状态库</b> ${hermes.sessions} 条`
-      : `<b>Hermes 状态库</b> ${hermes.error ? '读取失败' : '未找到'}`
+    const sourceLine = (label, info, availableText) =>
+      info.available
+        ? `<b>${label}</b> ${availableText}`
+        : `<b>${label}</b> ${info.error ? t('footerReadFailed') : t('footerNotFound')}`
+    const vaultText = sourceLine(t('footerSourceVault'), vault, rowsText(vault.sessions || 0))
+    const hermesText = sourceLine(t('footerSourceHermes'), hermes, rowsText(hermes.sessions || 0))
     const summaryText = summaries.available
-      ? `<b>每日小结</b> ${summaries.days} 天`
-      : '<b>每日小结</b> 无'
+      ? `<b>${t('footerSourceSummaries')}</b> ${daysText(summaries.days || 0)}`
+      : `<b>${t('footerSourceSummaries')}</b> ${t('footerNone')}`
     const summaryStamp = formatIsoStamp(data.summaryGeneratedAt)
     const rangeDays = (data && data.rangeDays) || RANGE_DAYS
 
     return `
       <footer class="hd-foot">
-        <div>${vaultText} · ${hermesText} · ${summaryText} · 更新于 ${esc(formatStamp(data.generatedAt))}${
-          summaryStamp ? `（小结生成于 ${esc(summaryStamp)}）` : ''
+        <div>${vaultText} · ${hermesText} · ${summaryText} · ${t('footerUpdated', { time: esc(formatStamp(data.generatedAt)) })}${
+          summaryStamp ? t('footerSummaryGenerated', { time: esc(summaryStamp) }) : ''
         }</div>
-        <div>口径：长会话按 Orca 消息索引的每条消息时间拆分到实际活跃的每一天（Token / 费用按消息数比例分摊），其余按会话开始时间（本地时区）归入当天。Token「含缓存」= 输入 + 输出 + 缓存读写，「计费」= 输入 + 输出；没有逐项明细的 Orca 会话在两种口径下都按总 token 计。</div>
-        <div>每日摘要：Hermes 定时任务读取 Hermes 与 Orca 其它 Agent 的会话后生成 AI 小结（标注 all-agents），此时直接显示该小结；旧条目或不含其它 Agent 的小结只在 Hermes 会话为主的日期显示，其余日期按各 Agent 工作会话标题自动汇总。定时 / 后台会话（Hermes cron、Look around、Tidy-up）计入 Token 与费用，但不计入工作会话数和每日摘要。费用优先用真实或后端计价，缺失时按内置官方价快照估算（≈）。数据范围：最近 ${rangeDays} 天。</div>
+        <div>${esc(t('footerMethods'))}</div>
+        <div>${esc(t('footerSummaries', { days: rangeDays }))}</div>
       </footer>`
   }
 
@@ -1350,10 +1781,10 @@
     const warnings = (state.data && Array.isArray(state.data.warnings) && state.data.warnings) || []
     const parts = []
     if (state.refreshError) {
-      parts.push(`<div class="hd-banner">刷新失败：${esc(state.refreshError)}（显示上次数据）</div>`)
+      parts.push(`<div class="hd-banner">${esc(t('refreshFailed', { error: state.refreshError }))}</div>`)
     }
     if (warnings.length) {
-      parts.push(`<div class="hd-banner">${esc(warnings.join('；'))}</div>`)
+      parts.push(`<div class="hd-banner">${esc(warnings.join(LANG === 'zh' ? '；' : '; '))}</div>`)
     }
     return parts.join('')
   }
@@ -1362,23 +1793,23 @@
     return `
       <div class="hd-card">
         <div class="hd-empty-state">
-          <div class="hd-error-title">还没有会话记录</div>
-          <div>近 ${(state.data && state.data.rangeDays) || RANGE_DAYS} 天没有找到 Orca 会话索引或 Hermes 会话记录。</div>
-          <div>开始一个会话，或者确认本机存在 Orca 的 ai-vault / Hermes 的 state.db 后再刷新。</div>
+          <div class="hd-error-title">${t('emptyTitle')}</div>
+          <div>${esc(t('emptyDesc', { n: (state.data && state.data.rangeDays) || RANGE_DAYS }))}</div>
+          <div>${t('emptyHint')}</div>
         </div>
       </div>`
   }
 
   function buildPageHtml() {
     if (state.loading && !state.data) {
-      return `<div class="hd-page"><div class="hd-loading"><span class="hd-spinner" aria-hidden="true"></span><span>正在读取会话数据…</span></div></div>`
+      return `<div class="hd-page"><div class="hd-loading"><span class="hd-spinner" aria-hidden="true"></span><span>${t('loading')}</span></div></div>`
     }
     if (state.error && !state.data) {
       return `<div class="hd-page">
         <div class="hd-error">
-          <div class="hd-error-title">读取日历数据失败</div>
+          <div class="hd-error-title">${t('errorTitle')}</div>
           <div>${esc(state.error)}</div>
-          <button type="button" class="hd-btn" data-action="refresh">重试</button>
+          <button type="button" class="hd-btn" data-action="refresh">${t('retry')}</button>
         </div>
       </div>`
     }
@@ -1458,7 +1889,7 @@
     try {
       const bridge = typeof window !== 'undefined' ? window.orca : null
       if (!bridge || !bridge.plugin || typeof bridge.plugin.request !== 'function') {
-        throw new Error('Orca 插件桥不可用')
+        throw new Error(t('bridgeUnavailable'))
       }
       const payload = await bridge.plugin.request(
         'calendar.month',
@@ -1476,7 +1907,7 @@
       }
     } catch (error) {
       if (seq === monthRequestId) {
-        state.refreshError = `加载 ${ym} 月数据失败：${formatError(error)}`
+        state.refreshError = t('monthLoadError', { ym, error: formatError(error) })
       }
     } finally {
       if (seq === monthRequestId) {
@@ -1535,7 +1966,7 @@
     }
     if (button) {
       const original = button.textContent
-      button.textContent = ok ? '已复制' : '复制失败'
+      button.textContent = ok ? t('copied') : t('copyFailed')
       setTimeout(() => {
         if (button.isConnected) {
           button.textContent = original
@@ -1596,7 +2027,7 @@
     try {
       const bridge = typeof window !== 'undefined' ? window.orca : null
       if (!bridge || !bridge.plugin || typeof bridge.plugin.request !== 'function') {
-        throw new Error('Orca 插件桥不可用')
+        throw new Error(t('bridgeUnavailable'))
       }
       const detail = await bridge.plugin.request(
         'calendar.session',
@@ -1631,7 +2062,7 @@
     try {
       const bridge = typeof window !== 'undefined' ? window.orca : null
       if (!bridge || !bridge.plugin || typeof bridge.plugin.request !== 'function') {
-        throw new Error('Orca 插件桥不可用')
+        throw new Error(t('bridgeUnavailable'))
       }
       const requestedYm = currentYm()
       const data = await bridge.plugin.request(
@@ -1687,6 +2118,8 @@
     if (!app) {
       return
     }
+    document.documentElement.lang = LANG === 'zh' ? 'zh-CN' : 'en'
+    document.title = t('pageTitle')
     bindEvents(app)
     state.selected = todayKey()
     void loadData(false, { showBusy: false })

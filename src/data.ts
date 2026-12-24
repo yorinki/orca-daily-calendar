@@ -831,7 +831,7 @@ export function collectCalendarData(options: CollectOptions = {}): CollectedData
 
   for (const candidate of hermesPaths) {
     if (!existsSync(candidate)) {
-      hermesError = hermesError || '文件不存在'
+      hermesError = hermesError || '文件不存在 / File not found'
       continue
     }
 
@@ -839,7 +839,7 @@ export function collectCalendarData(options: CollectOptions = {}): CollectedData
 
     if (result.error) {
       hermesError = hermesError || result.error
-      warnings.push(`读取 Hermes 状态库失败（${candidate}）：${result.error}`)
+      warnings.push(`Failed to read Hermes database / 读取 Hermes 状态库失败 (${candidate}): ${result.error}`)
       continue
     }
 
@@ -858,7 +858,7 @@ export function collectCalendarData(options: CollectOptions = {}): CollectedData
 
   if (vaultPath) {
     if (!existsSync(vaultPath)) {
-      vaultError = '文件不存在'
+      vaultError = '文件不存在 / File not found'
     } else {
       const result = readVaultSessions(vaultPath, cutoffMs, sessionsByKey)
       vaultError = result.error
@@ -866,7 +866,7 @@ export function collectCalendarData(options: CollectOptions = {}): CollectedData
       vaultCount = result.count
 
       if (result.error) {
-        warnings.push(`读取 Orca 会话索引失败：${result.error}`)
+        warnings.push(`Failed to read Orca session index / 读取 Orca 会话索引失败: ${result.error}`)
       }
     }
   }
@@ -882,7 +882,7 @@ export function collectCalendarData(options: CollectOptions = {}): CollectedData
   if (searchDbPath && existsSync(searchDbPath)) {
     const result = readSearchActivity(searchDbPath)
     if (result.error) {
-      warnings.push(`读取 Orca 消息索引失败：${result.error}`)
+      warnings.push(`Failed to read Orca message index / 读取 Orca 消息索引失败: ${result.error}`)
     } else {
       activity = result.activity
     }

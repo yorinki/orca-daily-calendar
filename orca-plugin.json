@@ -2,9 +2,9 @@
   "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
   "id": "daily-calendar",
-  "name": "每日活动日历",
-  "version": "1.2.0",
-  "description": "每日活动日历：按天回看 Orca 与 Hermes 的 AI 会话，统计 Token、费用、活跃时段、模型 / Agent / 项目分布，并提供半年热力图。Daily activity calendar for your Orca & Hermes sessions: tokens, cost, hourly activity, model/agent/project breakdowns and a half-year heatmap.",
+  "name": "每日活动日历 / Daily Calendar",
+  "version": "1.3.0",
+  "description": "每日活动日历：按天回看 Orca 与 Hermes 的 AI 会话，统计 Token、费用、活跃时段与模型 / Agent / 项目分布，提供半年热力图；界面跟随 Orca 语言自动切换中文 / English。Daily Calendar: review Orca & Hermes agent sessions day by day — tokens, cost, active hours, model/agent/project breakdowns and a half-year heatmap. UI follows Orca's language (简体中文 / English).",
   "license": "MIT",
   "author": {
     "name": "yorinki",
@@ -23,7 +23,7 @@
     "panels": [
       {
         "id": "calendar",
-        "title": "日历",
+        "title": "日历 / Calendar",
         "icon": "calendar",
         "entry": "src/panel.html"
       }
